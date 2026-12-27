@@ -30,6 +30,19 @@ import {
   type Hex,
 } from './voxelBuilder';
 import { upgradeSkyHavenForeground, upgradeSunbloomForeground, buildMidgroundVista } from './vistaModels';
+import {
+  BOSS_ALTAR_POSITION,
+  buildAlchemyUpgrades,
+  buildForgeUpgrades,
+  buildSkiffDockUpgrades,
+  createStationUpgradeRig,
+  createSunbloomBossAltar,
+  type HubStationId,
+  type StationLevel,
+} from './milestone2World';
+
+export { BOSS_ALTAR_POSITION, BOSS_ALTAR_RADIUS, HUB_STATION_IDS, createSunbloomBossAltar, getSolarDialTexture } from './milestone2World';
+export type { BossAltarHandle, HubStationId, StationLevel, StationUpgradeRig } from './milestone2World';
 
 /**
  * Skyrift HD-2D Golden-Hour World Models:
@@ -49,6 +62,17 @@ import { upgradeSkyHavenForeground, upgradeSunbloomForeground, buildMidgroundVis
 export interface WorldModelHandle {
   group: THREE.Group;
   animate(timeSec: number): void;
+}
+
+/**
+ * Sky-Haven handle with Milestone 2 hub station upgrade controls.
+ * Backward compatible with WorldModelHandle ({ group, animate }).
+ * Stations start at Lv 1; tier meshes are prebuilt and toggled via .visible.
+ */
+export interface SkyHavenWorldHandle extends WorldModelHandle {
+  setStationLevel(station: HubStationId, level: 1 | 2 | 3): void;
+  applyHubLevels(levels: Partial<Record<HubStationId, number>>): void;
+  getStationLevel(station: HubStationId): StationLevel;
 }
 
 export const SKIFF_DOCK_POSITION = { x: 0, z: -13 } as const;
@@ -809,7 +833,7 @@ function createSkySkiff(anims: AnimFn[]): THREE.Group {
 // Sky-Haven Hub Island (HD-2D Golden-Hour Town Square)
 // ---------------------------------------------------------------------------
 
-export function createSkyHavenIsland(radius: number): WorldModelHandle {
+export function createSkyHavenIsland(radius: number): SkyHavenWorldHandle {
   const H = SKY_HAVEN_PALETTE;
   const group = new THREE.Group();
   group.name = 'sky_haven_island';
@@ -1209,10 +1233,26 @@ export function createSkyHavenIsland(radius: number): WorldModelHandle {
 
   upgradeSkyHavenForeground(group, r, anims);
 
+  // Milestone 2: Lv 1-3 visual upgrade tiers (default Lv 1)
+  const rig = createStationUpgradeRig(
+    {
+      forge: buildForgeUpgrades(forge, anims),
+      skiff_dock: buildSkiffDockUpgrades(dock, skiff, portal, anims),
+      alchemy_spire: buildAlchemyUpgrades(spire, anims),
+    },
+    group,
+  );
+
   const animate = (timeSec: number): void => {
     for (const fn of anims) fn(timeSec);
   };
-  return { group, animate };
+  return {
+    group,
+    animate,
+    setStationLevel: rig.setStationLevel,
+    applyHubLevels: rig.applyHubLevels,
+    getStationLevel: rig.getStationLevel,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -1481,6 +1521,12 @@ export function createSunbloomIsland(radius: number): WorldModelHandle {
   }
 
   upgradeSunbloomForeground(group, r, anims);
+
+  // Milestone 2: Sunstone Boss Altar focal setpiece at (0, -12)
+  const altar = createSunbloomBossAltar();
+  altar.group.position.set(BOSS_ALTAR_POSITION.x, 0, BOSS_ALTAR_POSITION.z);
+  group.add(altar.group);
+  anims.push(altar.animate);
 
   const animate = (timeSec: number): void => {
     for (const fn of anims) fn(timeSec);

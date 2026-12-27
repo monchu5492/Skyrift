@@ -15,12 +15,14 @@
     "@sentry/browser": "^11.29.0",
     "@sentry/node": "^11.29.0",
     "express": "^4.21.2",
+    "pg": "^8.23.1",
     "three": "^0.172.0",
     "ws": "^8.18.0"
   },
   "devDependencies": {
     "@types/express": "^5.0.0",
     "@types/node": "^22.10.5",
+    "@types/pg": "^8.23.1",
     "@types/three": "^0.172.0",
     "@types/ws": "^8.5.14",
     "tsx": "^4.19.2",

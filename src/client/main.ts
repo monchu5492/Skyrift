@@ -4,12 +4,20 @@ import { SkyriftHud } from './hud.js';
 import { SkyriftNetwork, generateRoomCode } from './network.js';
 import { SkyriftScene } from './scene.js';
 import { captureClientError, initClientSentry } from './sentry.js';
+import { AudioManager, attackSfxForClass } from './audio.js';
+import { readDockBeacon, type DockBeaconView } from './progression.js';
+import type { DockBeaconPayload, HubStatePayload } from './network.js';
 import { ClientGameState, findSoftTargetAim } from './state.js';
 
 // Initialize Sentry ONLY when VITE_SENTRY_DSN is set (clean offline-safe no-op otherwise)
 initClientSentry();
 
 const gameState = new ClientGameState();
+const audio = new AudioManager();
+audio.bindUnlockGesture();
+let hubState: HubStatePayload | null = null;
+let dockBeacon: DockBeaconPayload | null = null;
+let dockStartedAt: number | null = null;
 let scene: SkyriftScene | null = null;
 let lastInputSentMs = 0;
 let lastSentMoveX = 0;
@@ -26,7 +34,22 @@ const hud = new SkyriftHud({
   onSelectClass: (classId: ClassId) => {
     network.sendSelectClass(classId);
   },
+  onDockChoice: (choice) => {
+    network.sendDockChoice(choice);
+  },
+  onCraft: (recipeId) => {
+    network.sendCraftItem(recipeId);
+  },
+  onEquip: (itemId, slot) => {
+    network.sendEquipItem(itemId, slot);
+  },
+  onUpgradeStation: (stationId) => {
+    network.sendUpgradeStation(stationId);
+  },
+  onToggleMute: () => audio.toggleMute(),
+  onUiClick: () => audio.playSfx('ui_click'),
 });
+hud.setMuteIcon(audio.isMuted());
 
 const canvasContainer = document.getElementById('canvas-container')!;
 try {
@@ -44,9 +67,18 @@ const network = new SkyriftNetwork({
     hud.showInGame(roomCode);
     controls.setEnabled(true);
     hud.showToast(`Joined room ${roomCode}`);
+    audio.setZoneMusic(snapshot.zoneId);
+    network.sendRequestHubState();
   },
   onSnapshot: (snapshot) => {
-    gameState.applySnapshot(snapshot, performance.now());
+    const result = gameState.applySnapshot(snapshot, performance.now());
+    if (result.zoneChanged) audio.setZoneMusic(snapshot.zoneId);
+    const beacon = readDockBeacon(snapshot, performance.now(), dockStartedAt);
+    if (beacon?.active) {
+      if (dockStartedAt == null) dockStartedAt = performance.now();
+    } else if (!dockBeacon?.active) {
+      dockStartedAt = null;
+    }
   },
   onEvents: (events: CombatEvent[]) => {
     const nowMs = performance.now();
@@ -54,6 +86,7 @@ const network = new SkyriftNetwork({
     for (const ev of events) {
       scene?.handleCombatEvent(ev, nowMs);
       hud.handleCombatEvent(ev, nowMs, players);
+      playEventSfx(ev);
     }
   },
   onExpeditionSummary: (summary) => {
@@ -66,7 +99,56 @@ const network = new SkyriftNetwork({
   onStatusChange: (status) => {
     hud.setConnectionStatus(status);
   },
+  onHubState: (hub) => {
+    hubState = hub;
+    hud.setHubState(hub);
+    scene?.applyHubLevels(hub.stations);
+  },
+  onDockBeacon: (beacon) => {
+    dockBeacon = beacon.active ? beacon : null;
+    dockStartedAt = beacon.active ? performance.now() : null;
+  },
+  onActionResult: (result) => {
+    if (result.message) hud.showToast(result.message, result.ok ? 'info' : 'error');
+    if (result.ok && (result.action === 'craft_item' || result.action === 'upgrade_station')) {
+      audio.playSfx('fanfare');
+    }
+  },
 });
+
+function playEventSfx(ev: CombatEvent): void {
+  switch (ev.type) {
+    case 'hit':
+      audio.playSfx('hit');
+      break;
+    case 'dash':
+      audio.playSfx('dash');
+      break;
+    case 'skill':
+      audio.playSfx(attackSfxForClass(ev.classId));
+      break;
+    case 'relic_pickup':
+      audio.playSfx('pickup');
+      break;
+    case 'boss_telegraph':
+      audio.playSfx('boss_slam');
+      break;
+    case 'enemy_ko':
+      audio.playSfx('hit');
+      break;
+    case 'expedition_summary':
+      audio.playSfx('fanfare');
+      break;
+    default:
+      break;
+  }
+  const kind = (ev as { type: string; attackId?: string }).type;
+  if (kind === 'boss_attack') {
+    const attack = (ev as { attackId?: string }).attackId;
+    audio.playSfx(attack === 'solar_beam' ? 'boss_beam' : 'boss_slam');
+  }
+  if (kind === 'boss_defeated') audio.playSfx('fanfare');
+}
 
 function resolveSoftAim(): { aimX?: number; aimZ?: number; targetId: string | null } {
   const snap = gameState.latestSnapshot;
@@ -168,7 +250,14 @@ function frame(nowMs: number): void {
     const portal = gameState.getPortalProximity(nowMs);
     hud.updateFromSnapshot(snap, localPlayer, portal);
 
+    const beaconSource = dockBeacon ?? snap;
+    const beaconView: DockBeaconView | null = readDockBeacon(beaconSource, nowMs, dockStartedAt);
+    hud.updateDockBeacon(beaconView, localPlayer?.carriedRelics ?? 0);
+
     if (scene) {
+      if (snap.stations) scene.applyHubLevels(snap.stations);
+      else if (hubState) scene.applyHubLevels(hubState.stations);
+      scene.syncBoss(snap, nowMs);
       scene.syncEntities({
         nowMs,
         zoneId: snap.zoneId,
@@ -193,3 +282,14 @@ function frame(nowMs: number): void {
 }
 
 requestAnimationFrame(frame);
+
+window.addEventListener('keydown', (e) => {
+  if (e.code !== 'KeyB' || e.repeat) return;
+  const target = e.target as HTMLElement | null;
+  if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+  if (gameState.latestSnapshot?.zoneId !== 'sky_haven') return;
+  hud.toggleForgePanel();
+});
+
+// Near the Forge station, pulse is handled by the always-available Haven button.
+void hubState;

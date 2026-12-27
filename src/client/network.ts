@@ -9,6 +9,48 @@ import type {
   WorldSnapshot,
 } from '../shared/index.js';
 import { captureClientError } from './sentry.js';
+import { getOrCreatePlayerKey } from './playerKey.js';
+
+export type DockChoice = 'fly_home' | 'sail_deeper';
+export type StationId = 'forge' | 'skiff_dock' | 'alchemy_spire';
+export type GearSlot = 'weapon' | 'armor';
+
+export interface HubStatePayload {
+  roomCode: string;
+  stations: { forge: number; skiff_dock: number; alchemy_spire: number };
+  unlockedTrophies: string[];
+  bestDeepDriftRing: number;
+  maxDeepDriftRing: number;
+  persistence?: string;
+  player?: {
+    playerId: string;
+    name: string;
+    classId: ClassId;
+    bankedMaterials: Record<string, number>;
+    craftedItems: string[];
+    equippedGear: { weapon: string | null; armor: string | null };
+  };
+}
+
+export interface DockBeaconPayload {
+  type: 'dock_beacon';
+  active: boolean;
+  ring: number;
+  nextRing: number | null;
+  sailDeeperLocked: boolean;
+  lockReason: string | null;
+  remainingMs?: number;
+  votesFlyHome?: number;
+  votesSailDeeper?: number;
+}
+
+export interface ActionResultPayload {
+  type: 'action_result';
+  action: string;
+  ok: boolean;
+  code: string | null;
+  message: string | null;
+}
 
 const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -52,6 +94,9 @@ export interface NetworkHandlers {
   onExpeditionSummary: (summary: ExpeditionSummary) => void;
   onError: (code: string, message: string) => void;
   onStatusChange: (status: ConnectionStatus) => void;
+  onHubState?: (hub: HubStatePayload) => void;
+  onDockBeacon?: (beacon: DockBeaconPayload) => void;
+  onActionResult?: (result: ActionResultPayload) => void;
 }
 
 export class SkyriftNetwork {
@@ -81,15 +126,28 @@ export class SkyriftNetwork {
 
     ws.addEventListener('open', () => {
       this.handlers.onStatusChange('connected');
-      this.send({ type: 'join', roomCode, name, classId });
+      this.send({ type: 'join', roomCode, name, classId, playerKey: getOrCreatePlayerKey() });
     });
 
     ws.addEventListener('message', (ev) => {
-      let msg: ServerMessage;
+      let msg: ServerMessage & { type: string; hub?: HubStatePayload };
       try {
-        msg = JSON.parse(String(ev.data)) as ServerMessage;
+        msg = JSON.parse(String(ev.data)) as ServerMessage & { type: string; hub?: HubStatePayload };
       } catch (err) {
         captureClientError(err, { phase: 'ws_parse' });
+        return;
+      }
+
+      if (msg.type === 'hub_state' && msg.hub) {
+        this.handlers.onHubState?.(msg.hub);
+        return;
+      }
+      if (msg.type === 'dock_beacon') {
+        this.handlers.onDockBeacon?.(msg as unknown as DockBeaconPayload);
+        return;
+      }
+      if (msg.type === 'action_result') {
+        this.handlers.onActionResult?.(msg as unknown as ActionResultPayload);
         return;
       }
 
@@ -183,7 +241,36 @@ export class SkyriftNetwork {
     this.send({ type: 'select_class', classId });
   }
 
-  private send(msg: ClientMessage): void {
+  sendDockChoice(choice: DockChoice): void {
+    this.sendRaw({ type: 'dock_choice', choice });
+  }
+
+  sendCraftItem(recipeId: string): void {
+    this.sendRaw({ type: 'craft_item', recipeId });
+  }
+
+  sendUpgradeStation(stationId: StationId): void {
+    this.sendRaw({ type: 'upgrade_station', stationId });
+  }
+
+  sendEquipItem(itemId: string, slot: GearSlot): void {
+    this.sendRaw({ type: 'equip_item', itemId, slot });
+  }
+
+  sendRequestHubState(): void {
+    this.sendRaw({ type: 'request_hub_state' });
+  }
+
+  private sendRaw(msg: Record<string, unknown>): void {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    try {
+      this.ws.send(JSON.stringify(msg));
+    } catch (err) {
+      captureClientError(err, { phase: 'ws_send', msgType: String(msg.type ?? '') });
+    }
+  }
+
+  private send(msg: ClientMessage | Record<string, unknown>): void {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
     try {
       this.ws.send(JSON.stringify(msg));

@@ -19,10 +19,21 @@ import {
   createHeroModel,
   createRelicDropModel,
   createSkyClouds,
+  createBossBeamMesh,
+  createBossModel,
+  createBossSlamTelegraph,
   createSkyHavenIsland,
   createSunbloomIsland,
+  createVfxBurst,
   disposeObject,
   getLightingPreset,
+  type BossAnimState,
+  type BossBeamMeshHandle,
+  type BossModelHandle,
+  type BossSlamTelegraphHandle,
+  type SkyHavenWorldHandle,
+  type VfxBurstHandle,
+  type VfxBurstKind,
   type AnimatedModelHandle,
   type EnemyAnimState,
   type EnemyModelHandle,
@@ -40,6 +51,7 @@ import {
   type SkyDomeHandle,
 } from './atmosphere.js';
 import { captureClientError } from './sentry.js';
+import { readBossView, readTelegraphs, type BossView } from './progression.js';
 
 interface HeroEntry {
   classId: ClassId;
@@ -90,6 +102,12 @@ export class SkyriftScene {
   private readonly hemi: THREE.HemisphereLight;
   private readonly ambient: THREE.AmbientLight;
   private islandHandle: WorldModelHandle | null = null;
+  private havenHandle: SkyHavenWorldHandle | null = null;
+  private hubLevels: Partial<Record<'forge' | 'skiff_dock' | 'alchemy_spire', number>> = {
+    forge: 1,
+    skiff_dock: 1,
+    alchemy_spire: 1,
+  };
   private cloudsHandle: WorldModelHandle | null = null;
 
   private readonly heroes = new Map<string, HeroEntry>();
@@ -203,6 +221,15 @@ export class SkyriftScene {
     this.bloom?.setSize(width, height, pixelRatio);
   }
 
+
+  applyHubLevels(levels: Partial<Record<'forge' | 'skiff_dock' | 'alchemy_spire', number>> | null | undefined): void {
+    if (!levels) return;
+    this.hubLevels = { ...this.hubLevels, ...levels };
+    if (this.activeZoneId === 'sky_haven' && this.havenHandle) {
+      this.havenHandle.applyHubLevels(this.hubLevels);
+    }
+  }
+
   setZone(zoneId: ZoneId, radius: number): void {
     if (this.activeZoneId === zoneId && this.islandHandle && this.activeIslandRadius === radius) return;
     this.activeZoneId = zoneId;
@@ -221,11 +248,16 @@ export class SkyriftScene {
     }
 
     if (zoneId === 'sky_haven') {
-      this.islandHandle = createSkyHavenIsland(radius);
+      const haven = createSkyHavenIsland(radius);
+      this.havenHandle = haven;
+      this.islandHandle = haven;
+      haven.applyHubLevels(this.hubLevels);
       this.cloudsHandle = createSkyClouds('haven');
     } else {
+      this.havenHandle = null;
       this.islandHandle = createSunbloomIsland(radius);
       this.cloudsHandle = createSkyClouds('sunbloom');
+      this.disposeBoss();
     }
 
     this.scene.add(this.islandHandle.group);
@@ -488,12 +520,15 @@ export class SkyriftScene {
       case 'hit': {
         if (ev.targetKind === 'enemy') {
           this.enemies.get(ev.targetId)?.handle.flashHit();
+        } else if (ev.targetKind === 'boss' || ev.targetKind === 'weakpoint') {
+          this.bossModel?.flashHit();
         } else {
           this.heroes.get(ev.targetId)?.handle.flashHit();
         }
         const attacker = this.heroes.get(ev.sourceId);
         if (attacker) attacker.attackUntilMs = nowMs + 220;
         this.spawnBurst(ev.x, 0.9, ev.z, VFX_PALETTE.hitFlash, 0.55, 180, nowMs);
+        this.playVfxBurst('hit_spark', ev.x, 1.1, ev.z);
         break;
       }
       case 'dash': {
@@ -536,9 +571,20 @@ export class SkyriftScene {
         break;
       }
       case 'enemy_ko': {
+        this.playVfxBurst('death_dissolve', ev.x, 0.8, ev.z);
         if (ev.reason === 'cliff_knockback') {
           this.spawnBurst(ev.x, 0.5, ev.z, VFX_PALETTE.sunstoneCore, 1.6, 520, nowMs);
           this.triggerShake(220, 0.3);
+        }
+        break;
+      }
+      default: {
+        const extra = ev as CombatEvent & { type: string; attackId?: string; phase?: string; x?: number; z?: number };
+        if (extra.type === 'boss_attack' && extra.phase === 'impact') {
+          this.playVfxBurst('solar_burst', extra.x ?? 0, 1.0, extra.z ?? 0);
+        } else if (extra.type === 'boss_defeated' || extra.type === 'weakpoint_shattered') {
+          this.playVfxBurst(extra.type === 'boss_defeated' ? 'death_dissolve' : 'solar_burst', extra.x ?? 0, 1.2, extra.z ?? 0);
+          if (extra.type === 'weakpoint_shattered') this.bossModel?.flashHit();
         }
         break;
       }
@@ -547,6 +593,15 @@ export class SkyriftScene {
 
   render(nowMs: number): void {
     const timeSec = nowMs * 0.001;
+    const dt = this.lastRenderMs === null ? 0 : Math.min(0.1, Math.max(0, (nowMs - this.lastRenderMs) / 1000));
+    this.lastRenderMs = nowMs;
+    this.bossModel?.updateFlash?.(dt);
+    this.bossModel?.animate(timeSec, this.bossAnimState, this.bossAnimOpts);
+    for (const slam of this.slamTelegraphs) slam.update(slam.group.userData.progress ?? 0, timeSec);
+    for (const beam of this.beamMeshes) beam.update(timeSec);
+    for (const burst of this.vfxBursts) {
+      if (burst.isPlaying()) burst.update(dt);
+    }
     this.islandHandle?.animate(timeSec);
     this.cloudsHandle?.animate(timeSec);
     this.sunbeams.animate(timeSec);
@@ -594,6 +649,147 @@ export class SkyriftScene {
     };
   }
 
+
+  private bossModel: BossModelHandle | null = null;
+  private bossAnimState: BossAnimState = 'idle';
+  private bossAnimOpts: { phase?: 1 | 2; telegraphProgress?: number; beamAngleRad?: number } = {};
+  private slamTelegraphs: BossSlamTelegraphHandle[] = [];
+  private beamMeshes: BossBeamMeshHandle[] = [];
+  private vfxBursts: VfxBurstHandle[] = [];
+  private lastRenderMs: number | null = null;
+
+  applyHubLevelsFromSnapshot(snapshot: unknown): void {
+    if (!snapshot || typeof snapshot !== 'object') return;
+    const stations = (snapshot as { stations?: Partial<Record<'forge' | 'skiff_dock' | 'alchemy_spire', number>> }).stations;
+    if (stations) this.applyHubLevels(stations);
+  }
+
+  syncBoss(snapshot: unknown, nowMs: number): void {
+    this.applyHubLevelsFromSnapshot(snapshot);
+    const boss = readBossView(snapshot);
+    if (!boss || !boss.active) {
+      this.disposeBoss();
+      return;
+    }
+    if (!this.bossModel) {
+      this.bossModel = createBossModel('sunstone_colossus');
+      this.scene.add(this.bossModel.group);
+    }
+    this.bossModel.group.visible = true;
+    this.bossModel.group.position.set(boss.x, 0, boss.z);
+    this.bossModel.group.rotation.y = boss.facing;
+    this.bossModel.setPhase(boss.phase);
+
+    const raw = snapshot && typeof snapshot === 'object' ? (snapshot as { boss?: Record<string, unknown> }).boss : undefined;
+    const weak = Array.isArray(raw?.weakpoints) ? (raw!.weakpoints as Array<Record<string, unknown>>) : [];
+    const left = weak.find((w) => w.position === 'left_shoulder') ?? weak[0];
+    const chest = weak.find((w) => w.position === 'chest') ?? weak[1];
+    const alive = (wp: Record<string, unknown> | undefined, fallbackShattered: boolean) => {
+      if (!wp) return !fallbackShattered;
+      if (wp.shattered === true) return false;
+      if (typeof wp.hp === 'number' && wp.hp <= 0) return false;
+      if (wp.active === false && boss.phase < 2) return false;
+      return true;
+    };
+    this.bossModel.setWeakpoints(
+      alive(left, boss.weakpoints[0]?.shattered ?? false),
+      alive(chest, boss.weakpoints[1]?.shattered ?? false),
+    );
+
+    const state = typeof raw?.state === 'string' ? raw.state : '';
+    const attack = typeof raw?.activeAttack === 'string' ? raw.activeAttack : '';
+    this.bossAnimState = mapBossAnim(state, attack, boss.staggered);
+    const telegraphs = readTelegraphs(snapshot, boss);
+    const primary = telegraphs[0];
+    const beamAngle = typeof raw?.beamCurrentAngle === 'number'
+      ? raw.beamCurrentAngle
+      : primary?.angle ?? boss.beamAngle ?? boss.facing;
+    this.bossAnimOpts = {
+      phase: boss.phase,
+      telegraphProgress: primary?.progress ?? 0,
+      beamAngleRad: beamAngle,
+    };
+    this.syncBossTelegraphs(snapshot, boss, nowMs);
+  }
+
+  private syncBossTelegraphs(snapshot: unknown, boss: BossView, nowMs: number): void {
+    const telegraphs = readTelegraphs(snapshot, boss);
+    const slams = telegraphs.filter((t) => t.kind === 'slam_ring');
+    const beams = telegraphs.filter((t) => t.kind === 'beam_sweep');
+
+    while (this.slamTelegraphs.length > slams.length) {
+      const extra = this.slamTelegraphs.pop()!;
+      this.scene.remove(extra.group);
+      extra.dispose();
+    }
+    while (this.beamMeshes.length > beams.length) {
+      const extra = this.beamMeshes.pop()!;
+      this.scene.remove(extra.group);
+      extra.dispose();
+    }
+
+    slams.forEach((t, i) => {
+      let handle = this.slamTelegraphs[i];
+      if (!handle) {
+        handle = createBossSlamTelegraph(7, 1.5);
+        this.scene.add(handle.group);
+        this.slamTelegraphs[i] = handle;
+      }
+      handle.group.position.set(t.x, 0, t.z);
+      handle.group.visible = true;
+      const progress = t.radius > 1.5 ? Math.max(0, Math.min(1, (t.radius - 1.5) / (7 - 1.5))) : t.progress;
+      handle.group.userData.progress = progress;
+      handle.update(progress, nowMs * 0.001);
+    });
+
+    beams.forEach((t, i) => {
+      let handle = this.beamMeshes[i];
+      if (!handle) {
+        handle = createBossBeamMesh(t.length || 22, t.width || 1.6);
+        this.scene.add(handle.group);
+        this.beamMeshes[i] = handle;
+      }
+      handle.group.position.set(t.x, 0, t.z);
+      handle.group.visible = true;
+      // Server angle is atan2-style from +Z: direction (sin, cos).
+      // Vox's beam extends along local +X, and setAngle(a) applies rotation.y = -a.
+      handle.setAngle(Math.PI / 2 - t.angle);
+      const telegraphing = this.bossAnimState === 'beam_telegraph';
+      handle.setTelegraph(telegraphing);
+      handle.update(nowMs * 0.001);
+    });
+  }
+
+  private playVfxBurst(kind: VfxBurstKind, x: number, y: number, z: number): void {
+    let burst = this.vfxBursts.find((b) => !b.isPlaying() && b.group.userData.vfxKind === kind);
+    if (!burst) {
+      burst = createVfxBurst(kind);
+      burst.group.userData.vfxKind = kind;
+      this.scene.add(burst.group);
+      this.vfxBursts.push(burst);
+    }
+    burst.play(x, y, z);
+  }
+
+  private disposeBoss(): void {
+    if (this.bossModel) {
+      this.scene.remove(this.bossModel.group);
+      if (this.bossModel.dispose) this.bossModel.dispose();
+      else disposeObject(this.bossModel.group);
+      this.bossModel = null;
+    }
+    for (const slam of this.slamTelegraphs) {
+      this.scene.remove(slam.group);
+      slam.dispose();
+    }
+    this.slamTelegraphs = [];
+    for (const beam of this.beamMeshes) {
+      this.scene.remove(beam.group);
+      beam.dispose();
+    }
+    this.beamMeshes = [];
+  }
+
   destroy(): void {
     window.removeEventListener('resize', this.onResizeBound);
     if (this.islandHandle) disposeObject(this.islandHandle.group);
@@ -611,6 +807,12 @@ export class SkyriftScene {
     for (const p of this.projectiles.values()) disposeObject(p);
     for (const fx of this.timedVfx) disposeObject(fx.object);
     disposeObject(this.targetLockRing);
+    this.disposeBoss();
+    for (const burst of this.vfxBursts) {
+      this.scene.remove(burst.group);
+      burst.dispose();
+    }
+    this.vfxBursts = [];
     this.scene.remove(this.skyDome.mesh);
     this.skyDome.dispose();
     this.scene.remove(this.sunbeams.group);
@@ -775,4 +977,15 @@ export class SkyriftScene {
       },
     });
   }
+}
+
+function mapBossAnim(state: string, attack: string, staggered: boolean): BossAnimState {
+  if (staggered || state === 'staggered') return 'staggered';
+  if (state === 'chase') return 'walk';
+  if (state === 'telegraph') return attack === 'solar_beam' ? 'beam_telegraph' : 'slam_telegraph';
+  if (state === 'attacking') return attack === 'solar_beam' ? 'beam' : 'slam';
+  if (state === 'slam_telegraph' || state === 'beam_telegraph' || state === 'slam' || state === 'beam') {
+    return state;
+  }
+  return 'idle';
 }

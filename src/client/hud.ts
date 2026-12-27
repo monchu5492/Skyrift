@@ -11,6 +11,21 @@ import {
 import type { ConnectionStatus } from './network.js';
 import type { PortalProximity } from './state.js';
 import type { ScreenProjection } from './scene.js';
+import type { HubStatePayload } from './network.js';
+import {
+  canAfford,
+  filterForgeRecipes,
+  formatBonuses,
+  formatCost,
+  getStationDef,
+  nextStationUpgrade,
+  readBossView,
+  ringFromZone,
+  type BossView,
+  type DockBeaconView,
+  type ForgeRecipe,
+  type StationId,
+} from './progression.js';
 
 export interface ClassUiMeta {
   icon: string;
@@ -65,6 +80,12 @@ export interface HudCallbacks {
   onCreateRoom: (name: string, classId: ClassId) => void;
   onJoinRoom: (roomCode: string, name: string, classId: ClassId) => void;
   onSelectClass: (classId: ClassId) => void;
+  onDockChoice?: (choice: 'fly_home' | 'sail_deeper') => void;
+  onCraft?: (recipeId: string) => void;
+  onEquip?: (itemId: string, slot: 'weapon' | 'armor') => void;
+  onUpgradeStation?: (stationId: StationId) => void;
+  onToggleMute?: () => boolean;
+  onUiClick?: () => void;
 }
 
 export class SkyriftHud {
@@ -142,6 +163,7 @@ export class SkyriftHud {
     this.renderClassPicker();
     this.renderClassSwitchPopover();
     this.bindEvents();
+    this.bindMilestone2();
   }
 
   showInGame(roomCode: string): void {
@@ -179,16 +201,22 @@ export class SkyriftHud {
     localPlayer: PlayerState | null,
     portal: PortalProximity,
   ): void {
-    const zoneDef = SKYRIFT_DATA.zones[snapshot.zoneId];
+    const zoneDef = (SKYRIFT_DATA.zones as Record<string, { name: string } | undefined>)[snapshot.zoneId];
     const isHaven = snapshot.zoneId === 'sky_haven';
 
     this.zoneBadge.className = `zone-badge ${isHaven ? 'haven' : 'sunbloom'}`;
-    this.zoneNameEl.textContent = zoneDef.name;
+    this.zoneNameEl.textContent = zoneDef?.name ?? snapshot.zoneId;
     this.zoneSubEl.textContent = isHaven
       ? 'Safe Hub · Swap Class'
       : `Sunbloom Tide · Wave ${snapshot.waveNumber}`;
 
     this.classSwitchBtn.classList.toggle('hidden', !isHaven);
+    document.getElementById('btn-forge')?.classList.toggle('hidden', !isHaven);
+    const ring = ringFromZone(snapshot.zoneId);
+    if (!isHaven && ring > 0) {
+      this.zoneSubEl.textContent = `Sunbloom Tide · Ring ${ring} · Wave ${snapshot.waveNumber}`;
+    }
+    this.updateBossBar(readBossView(snapshot));
     if (!isHaven) {
       this.classSwitchPopover.classList.add('hidden');
     }
@@ -587,4 +615,207 @@ export class SkyriftHud {
       // Ignore storage errors in private mode
     }
   }
+
+  private hub: HubStatePayload | null = null;
+  private forgeFilter: 'mine' | 'all' | ClassId = 'mine';
+  private forgeTab: 'recipes' | 'hub' = 'recipes';
+  private dockOpen = false;
+
+  setHubState(hub: HubStatePayload): void {
+    this.hub = hub;
+    if (!document.getElementById('forge-modal')?.classList.contains('hidden')) this.renderForgePanel();
+  }
+
+  setMuteIcon(muted: boolean): void {
+    const btn = document.getElementById('btn-mute');
+    if (btn) btn.textContent = muted ? '🔇' : '🔊';
+  }
+
+  toggleForgePanel(force?: boolean): void {
+    const modal = document.getElementById('forge-modal');
+    if (!modal) return;
+    const open = force ?? modal.classList.contains('hidden');
+    modal.classList.toggle('hidden', !open);
+    if (open) this.renderForgePanel();
+  }
+
+  updateBossBar(boss: BossView | null): void {
+    const bar = document.getElementById('boss-bar');
+    if (!bar) return;
+    if (!boss || !boss.active) {
+      bar.classList.add('hidden');
+      return;
+    }
+    bar.classList.remove('hidden');
+    const name = document.getElementById('boss-name');
+    const phase = document.getElementById('boss-phase');
+    const stagger = document.getElementById('boss-stagger');
+    const fill = document.getElementById('boss-hp-fill');
+    const text = document.getElementById('boss-hp-text');
+    const weak = document.getElementById('boss-weakpoints');
+    if (name) name.textContent = boss.name;
+    if (phase) phase.textContent = `Phase ${boss.phase}`;
+    stagger?.classList.toggle('hidden', !boss.staggered);
+    const pct = Math.max(0, Math.min(100, (boss.hp / Math.max(1, boss.maxHp)) * 100));
+    if (fill) fill.style.width = `${pct.toFixed(1)}%`;
+    if (text) text.textContent = `${Math.ceil(boss.hp)} / ${boss.maxHp}`;
+    if (weak) {
+      weak.innerHTML = boss.weakpoints
+        .map((wp) => `<span class="weakpoint ${wp.shattered ? 'shattered' : 'intact'}" title="${wp.label}">${wp.shattered ? '◇' : '◆'} ${wp.label}</span>`)
+        .join('');
+    }
+  }
+
+  updateDockBeacon(view: DockBeaconView | null, carriedRelics: number): void {
+    const modal = document.getElementById('dock-beacon-modal');
+    if (!modal) return;
+    if (!view || !view.active) {
+      modal.classList.add('hidden');
+      this.dockOpen = false;
+      return;
+    }
+    modal.classList.remove('hidden');
+    this.dockOpen = true;
+    const stats = document.getElementById('dock-beacon-stats');
+    if (stats) {
+      stats.innerHTML = `
+        <div class="stat-box"><span>Ring</span><strong>${view.ring} / 4</strong></div>
+        <div class="stat-box"><span>Relic Multiplier</span><strong>×${view.relicMultiplier.toFixed(2)}</strong></div>
+        <div class="stat-box"><span>Carried Shards</span><strong>💎 ${carriedRelics}</strong></div>
+      `;
+    }
+    const seconds = view.remainingMs / 1000;
+    const text = document.getElementById('dock-countdown-text');
+    const fill = document.getElementById('dock-countdown-fill');
+    if (text) text.textContent = `${seconds.toFixed(1)}s`;
+    if (fill) fill.style.width = `${Math.max(0, Math.min(100, (view.remainingMs / 30000) * 100)).toFixed(1)}%`;
+    const tally = document.getElementById('dock-vote-tally');
+    if (tally) {
+      const votes = view.votesFlyHome + view.votesSailDeeper;
+      tally.textContent = votes > 0
+        ? `Party votes — Fly Home ${view.votesFlyHome} · Sail Deeper ${view.votesSailDeeper}`
+        : 'First valid choice from any living player applies to the whole party.';
+    }
+    const sail = document.getElementById('btn-dock-sail-deeper') as HTMLButtonElement | null;
+    if (sail) {
+      const locked = view.sailDeeperLocked || view.nextRing == null;
+      sail.disabled = locked;
+      sail.textContent = view.lockReason === 'max_ring' || view.nextRing == null
+        ? '⛵ Max Ring'
+        : locked
+          ? '⛵ Sail Deeper (Locked)'
+          : `⛵ Sail Deeper · Ring ${view.nextRing}`;
+    }
+  }
+
+  private renderForgePanel(): void {
+    const recipesEl = document.getElementById('forge-recipe-list');
+    const hubEl = document.getElementById('hub-upgrade-list');
+    const filters = document.querySelector('.forge-filters');
+    if (!recipesEl || !hubEl) return;
+    const recipesTab = this.forgeTab === 'recipes';
+    recipesEl.classList.toggle('hidden', !recipesTab);
+    hubEl.classList.toggle('hidden', recipesTab);
+    filters?.classList.toggle('hidden', !recipesTab);
+    document.getElementById('forge-tab-recipes')?.classList.toggle('selected', recipesTab);
+    document.getElementById('forge-tab-hub')?.classList.toggle('selected', !recipesTab);
+
+    const playerClass = this.hub?.player?.classId ?? this.selectedClass;
+    const banked = this.hub?.player?.bankedMaterials ?? {};
+    const crafted = new Set(this.hub?.player?.craftedItems ?? []);
+    const equipped = this.hub?.player?.equippedGear ?? { weapon: null, armor: null };
+    const forgeLevel = this.hub?.stations.forge ?? 1;
+
+    let recipes: ForgeRecipe[];
+    if (this.forgeFilter === 'mine') recipes = filterForgeRecipes('all', playerClass);
+    else if (this.forgeFilter === 'all') recipes = filterForgeRecipes('all');
+    else recipes = filterForgeRecipes(this.forgeFilter, playerClass);
+
+    recipesEl.innerHTML = recipes.map((recipe) => {
+      const owned = crafted.has(recipe.id);
+      const isEquipped = equipped[recipe.slot] === recipe.id;
+      const locked = forgeLevel < recipe.requiredForgeLevel;
+      const affordable = canAfford(recipe.cost, banked);
+      const wrongClass = recipe.classId !== playerClass;
+      let action = '';
+      if (isEquipped) action = '<span class="gear-badge equipped">Equipped</span>';
+      else if (owned) action = `<button class="btn btn-secondary forge-equip" data-item="${recipe.id}" data-slot="${recipe.slot}" type="button" ${wrongClass ? 'disabled' : ''}>Equip</button>`;
+      else action = `<button class="btn btn-primary forge-craft" data-recipe="${recipe.id}" type="button" ${locked || !affordable || wrongClass ? 'disabled' : ''}>Craft</button>`;
+      const badge = isEquipped ? 'Equipped' : owned ? 'Owned' : locked ? `Forge Lv ${recipe.requiredForgeLevel}` : `Tier ${recipe.tier}`;
+      return `<article class="forge-row">
+        <div>
+          <strong>${recipe.name}</strong>
+          <div class="forge-meta">${recipe.classId.replace('_', ' ')} · ${recipe.slot} · T${recipe.tier} · ${badge}</div>
+          <div class="forge-meta">${formatCost(recipe.cost)}</div>
+          <div class="forge-meta">${formatBonuses(recipe.bonuses)}</div>
+        </div>
+        ${action}
+      </article>`;
+    }).join('');
+
+    const stations: StationId[] = ['forge', 'skiff_dock', 'alchemy_spire'];
+    hubEl.innerHTML = stations.map((id) => {
+      const def = getStationDef(id);
+      const level = this.hub?.stations[id] ?? 1;
+      const next = nextStationUpgrade(id, level);
+      const affordable = !next.maxed && canAfford(next.cost ?? undefined, banked);
+      return `<article class="forge-row">
+        <div>
+          <strong>${def?.name ?? id}</strong>
+          <div class="forge-meta">Level ${level} / ${def?.maxLevel ?? 3}</div>
+          <div class="forge-meta">${next.benefit}</div>
+          <div class="forge-meta">${next.maxed ? 'Fully upgraded' : formatCost(next.cost ?? undefined)}</div>
+        </div>
+        <button class="btn btn-primary hub-upgrade" data-station="${id}" type="button" ${next.maxed || !affordable ? 'disabled' : ''}>Upgrade</button>
+      </article>`;
+    }).join('');
+  }
+
+  bindMilestone2(): void {
+    document.getElementById('btn-forge')?.addEventListener('click', () => {
+      this.callbacks.onUiClick?.();
+      this.toggleForgePanel();
+    });
+    document.getElementById('forge-close-btn')?.addEventListener('click', () => this.toggleForgePanel(false));
+    document.getElementById('forge-tab-recipes')?.addEventListener('click', () => {
+      this.forgeTab = 'recipes';
+      this.renderForgePanel();
+    });
+    document.getElementById('forge-tab-hub')?.addEventListener('click', () => {
+      this.forgeTab = 'hub';
+      this.renderForgePanel();
+    });
+    document.getElementById('forge-class-filter')?.addEventListener('change', (e) => {
+      this.forgeFilter = (e.target as HTMLSelectElement).value as 'mine' | 'all' | ClassId;
+      this.renderForgePanel();
+    });
+    document.getElementById('forge-recipe-list')?.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest('button');
+      if (!btn) return;
+      this.callbacks.onUiClick?.();
+      if (btn.classList.contains('forge-craft') && btn.dataset.recipe) this.callbacks.onCraft?.(btn.dataset.recipe);
+      if (btn.classList.contains('forge-equip') && btn.dataset.item && btn.dataset.slot) {
+        this.callbacks.onEquip?.(btn.dataset.item, btn.dataset.slot as 'weapon' | 'armor');
+      }
+    });
+    document.getElementById('hub-upgrade-list')?.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest('button');
+      if (!btn?.dataset.station) return;
+      this.callbacks.onUiClick?.();
+      this.callbacks.onUpgradeStation?.(btn.dataset.station as StationId);
+    });
+    document.getElementById('btn-dock-fly-home')?.addEventListener('click', () => {
+      this.callbacks.onUiClick?.();
+      this.callbacks.onDockChoice?.('fly_home');
+    });
+    document.getElementById('btn-dock-sail-deeper')?.addEventListener('click', () => {
+      this.callbacks.onUiClick?.();
+      this.callbacks.onDockChoice?.('sail_deeper');
+    });
+    document.getElementById('btn-mute')?.addEventListener('click', () => {
+      const muted = this.callbacks.onToggleMute?.() ?? false;
+      this.setMuteIcon(muted);
+    });
+  }
+
 }

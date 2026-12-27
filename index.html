@@ -87,6 +87,8 @@
             <button id="class-switch-btn" class="pill-btn class-switch-btn hidden" type="button">
               ⚔️ Switch Class
             </button>
+            <button id="btn-forge" class="pill-btn forge-btn hidden" type="button">🔨 Forge &amp; Upgrades</button>
+            <button id="btn-mute" class="pill-btn mute-btn" type="button" aria-label="Toggle mute">🔊</button>
             <span id="conn-badge" class="conn-badge connected" title="Connection status">●</span>
           </div>
           <div id="party-list" class="party-list"></div>
@@ -111,6 +113,23 @@
               <span class="relic-label">Banked</span>
               <strong id="relics-banked">0</strong>
             </div>
+          </div>
+        </div>
+
+
+        <!-- Top-center boss bar -->
+        <div id="boss-bar" class="boss-bar hidden" aria-live="polite">
+          <div class="boss-bar-head">
+            <strong id="boss-name">Sunstone Colossus</strong>
+            <span id="boss-phase" class="boss-phase">Phase 1</span>
+            <span id="boss-stagger" class="boss-stagger hidden">Staggered</span>
+          </div>
+          <div class="boss-hp-track">
+            <div id="boss-hp-fill" class="boss-hp-fill"></div>
+          </div>
+          <div class="boss-bar-foot">
+            <span id="boss-hp-text">0 / 0</span>
+            <span id="boss-weakpoints" class="boss-weakpoints"></span>
           </div>
         </div>
 
@@ -181,6 +200,53 @@
               </button>
             </div>
           </div>
+        </div>
+      </div>
+
+
+      <!-- Deep Drift Dock Beacon -->
+      <div id="dock-beacon-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="dock-beacon-title">
+        <div class="modal-card dock-card">
+          <div class="summary-badge banked">DEEP DRIFT DOCK BEACON</div>
+          <h2 id="dock-beacon-title" class="modal-title">Choose the Party's Course</h2>
+          <div id="dock-beacon-stats" class="summary-stats"></div>
+          <div class="dock-timer">
+            <div class="dock-timer-label"><span>Choice window</span><strong id="dock-countdown-text">30.0s</strong></div>
+            <div class="dock-timer-track"><div id="dock-countdown-fill" class="dock-timer-fill"></div></div>
+          </div>
+          <p id="dock-vote-tally" class="dock-note">First valid choice from any living player applies to the whole party.</p>
+          <div class="dock-actions">
+            <button id="btn-dock-fly-home" class="btn btn-primary" type="button">🏠 Fly Home</button>
+            <button id="btn-dock-sail-deeper" class="btn btn-secondary" type="button">⛵ Sail Deeper</button>
+          </div>
+          <p class="dock-note">Fly Home banks 100% of carried relics. If the party wipes, only 50% of unbanked loot is banked (rounded down).</p>
+        </div>
+      </div>
+
+      <!-- Forge & Hub Upgrades -->
+      <div id="forge-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="forge-title">
+        <div class="modal-card forge-card">
+          <div class="forge-head">
+            <h2 id="forge-title" class="modal-title">🔨 Forge &amp; Upgrades</h2>
+            <button id="forge-close-btn" class="rotate-dismiss" type="button" aria-label="Close forge">✕</button>
+          </div>
+          <div class="forge-tabs" role="tablist">
+            <button id="forge-tab-recipes" class="forge-tab selected" type="button">Forge</button>
+            <button id="forge-tab-hub" class="forge-tab" type="button">Hub Upgrades</button>
+          </div>
+          <div class="forge-filters">
+            <label for="forge-class-filter">Show</label>
+            <select id="forge-class-filter" class="text-input forge-select">
+              <option value="mine">My class first</option>
+              <option value="all">All classes</option>
+              <option value="sky_knight">Sky-Knight</option>
+              <option value="gale_tamer">Gale-Tamer</option>
+              <option value="runesmith">Runesmith</option>
+              <option value="tide_weaver">Tide-Weaver</option>
+            </select>
+          </div>
+          <div id="forge-recipe-list" class="forge-list"></div>
+          <div id="hub-upgrade-list" class="forge-list hidden"></div>
         </div>
       </div>
 

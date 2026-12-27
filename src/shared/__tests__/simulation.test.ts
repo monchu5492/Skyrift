@@ -335,12 +335,12 @@ describe('Skyrift shared simulation', () => {
     expect(p1.alive).toBe(false);
     expect(p1.respawnRemainingMs).toBe(2500);
 
-    // Advance 2.6 seconds -> auto-returns to Sky-Haven, revived at full HP, bankedRelics preserved
+    // Advance 2.6 seconds -> auto-returns to Sky-Haven, revived at full HP, 50% wipe bank rule (floor(3 * 0.5) = 1 -> 5)
     stepTicks(room, 52, 50);
     expect(room.zoneId).toBe('sky_haven');
     expect(p1.alive).toBe(true);
     expect(p1.hp).toBe(p1.maxHp);
     expect(p1.carriedRelics).toBe(0);
-    expect(p1.bankedRelics).toBe(4);
+    expect(p1.bankedRelics).toBe(5);
   });
 });

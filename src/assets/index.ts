@@ -20,3 +20,5 @@ export type { VoxelShading, VoxelGeometryOptions, BoxOptions } from './voxelBuil
 export * from './heroModels';
 export * from './enemyModels';
 export * from './worldModels';
+export * from './bossModels';
+export * from './vfxModels';

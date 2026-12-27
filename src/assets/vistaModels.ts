@@ -19,6 +19,7 @@ import {
 } from './palettes';
 import { createBox, createTexturedBox, createEmissiveBox, type Hex } from './voxelBuilder';
 import { mergeStaticMeshes } from './meshMerge';
+import { getWaterfallVfxTexture } from './vfxModels';
 
 /**
  * Layered Vertical-Vista upgrade pieces (Tanner's vertical sky-canyon reference):
@@ -298,7 +299,7 @@ function createWaterfall(
 ): THREE.Group {
   const g = new THREE.Group();
   g.name = name;
-  const tex = getWaterfallTexture().clone();
+  const tex = getWaterfallVfxTexture().clone();
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(Math.max(1, width / 1.6), Math.max(1, drop / 3.2));
@@ -607,7 +608,7 @@ function createCliffSpire(
   }
 
   if (opts.waterfall) {
-    const tex = getWaterfallTexture().clone();
+    const tex = getWaterfallVfxTexture().clone();
     tex.wrapT = THREE.RepeatWrapping;
     tex.wrapS = THREE.RepeatWrapping;
     tex.repeat.set(1, 3);

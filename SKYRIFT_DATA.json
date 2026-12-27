@@ -1,5 +1,5 @@
 {
-  "schemaVersion": "0.1.0",
+  "schemaVersion": "0.2.0",
   "simulation": {
     "tickRateHz": 20,
     "maxPlayersPerRoom": 4,
@@ -11,19 +11,153 @@
       "name": "Sky-Haven",
       "tide": "haven",
       "radius": 18,
-      "spawn": { "x": 0, "z": 4 },
-      "dockPortal": { "x": 0, "z": -13, "radius": 3.2 },
-      "combatEnabled": false
+      "spawn": {
+        "x": 0,
+        "z": 4
+      },
+      "dockPortal": {
+        "x": 0,
+        "z": -13,
+        "radius": 3.2
+      },
+      "combatEnabled": false,
+      "stations": {
+        "forge": {
+          "x": -9,
+          "z": -2,
+          "radius": 2.8
+        },
+        "skiff_dock": {
+          "x": 0,
+          "z": -13,
+          "radius": 3.2
+        },
+        "alchemy_spire": {
+          "x": 9,
+          "z": -2,
+          "radius": 2.8
+        }
+      }
     },
     "sunbloom_ring1": {
       "id": "sunbloom_ring1",
       "name": "Sunbloom Mesa (Ring 1)",
       "tide": "sunbloom",
       "radius": 24,
-      "spawn": { "x": 0, "z": 16 },
-      "returnPortal": { "x": 0, "z": -18, "radius": 3.2 },
+      "spawn": {
+        "x": 0,
+        "z": 16
+      },
+      "returnPortal": {
+        "x": 0,
+        "z": -18,
+        "radius": 3.2
+      },
       "combatEnabled": true,
-      "relicGoal": 5
+      "relicGoal": 5,
+      "ring": 1,
+      "anchorWaves": 1,
+      "bossAltar": {
+        "x": 0,
+        "z": -12,
+        "radius": 2.6
+      },
+      "dockBeacon": {
+        "x": 0,
+        "z": -18,
+        "radius": 3.2
+      },
+      "bossId": "sunstone_colossus"
+    },
+    "sunbloom_ring2": {
+      "id": "sunbloom_ring2",
+      "name": "Sunbloom Mesa (Ring 2)",
+      "tide": "sunbloom",
+      "radius": 24,
+      "spawn": {
+        "x": 0,
+        "z": 16
+      },
+      "returnPortal": {
+        "x": 0,
+        "z": -18,
+        "radius": 3.2
+      },
+      "combatEnabled": true,
+      "relicGoal": 5,
+      "ring": 2,
+      "anchorWaves": 1,
+      "bossAltar": {
+        "x": 0,
+        "z": -12,
+        "radius": 2.6
+      },
+      "dockBeacon": {
+        "x": 0,
+        "z": -18,
+        "radius": 3.2
+      },
+      "bossId": "sunstone_colossus"
+    },
+    "sunbloom_ring3": {
+      "id": "sunbloom_ring3",
+      "name": "Sunbloom Mesa (Ring 3)",
+      "tide": "sunbloom",
+      "radius": 24,
+      "spawn": {
+        "x": 0,
+        "z": 16
+      },
+      "returnPortal": {
+        "x": 0,
+        "z": -18,
+        "radius": 3.2
+      },
+      "combatEnabled": true,
+      "relicGoal": 5,
+      "ring": 3,
+      "anchorWaves": 1,
+      "bossAltar": {
+        "x": 0,
+        "z": -12,
+        "radius": 2.6
+      },
+      "dockBeacon": {
+        "x": 0,
+        "z": -18,
+        "radius": 3.2
+      },
+      "bossId": "sunstone_colossus"
+    },
+    "sunbloom_ring4": {
+      "id": "sunbloom_ring4",
+      "name": "Sunbloom Mesa (Ring 4)",
+      "tide": "sunbloom",
+      "radius": 24,
+      "spawn": {
+        "x": 0,
+        "z": 16
+      },
+      "returnPortal": {
+        "x": 0,
+        "z": -18,
+        "radius": 3.2
+      },
+      "combatEnabled": true,
+      "relicGoal": 5,
+      "ring": 4,
+      "anchorWaves": 1,
+      "bossAltar": {
+        "x": 0,
+        "z": -12,
+        "radius": 2.6
+      },
+      "dockBeacon": {
+        "x": 0,
+        "z": -18,
+        "radius": 3.2
+      },
+      "bossId": "sunstone_colossus"
     }
   },
   "classes": {
@@ -33,10 +167,38 @@
       "role": "Vanguard",
       "maxHp": 130,
       "moveSpeed": 6.4,
-      "basicAttack": { "damage": 22, "range": 2.6, "arcDeg": 120, "cooldownMs": 420, "knockback": 3.5, "type": "melee" },
-      "dash": { "speed": 16, "durationMs": 180, "iframeMs": 220, "cooldownMs": 1400 },
-      "skill1": { "id": "gale_bash", "name": "Gale Bash", "damage": 34, "range": 3.2, "cooldownMs": 4500, "knockback": 9.0, "type": "melee_aoe" },
-      "skill2": { "id": "bulwark_banner", "name": "Bulwark Banner", "cooldownMs": 9000, "durationMs": 6000, "radius": 5.0, "shieldAmount": 35, "type": "aura" }
+      "basicAttack": {
+        "damage": 22,
+        "range": 2.6,
+        "arcDeg": 120,
+        "cooldownMs": 420,
+        "knockback": 3.5,
+        "type": "melee"
+      },
+      "dash": {
+        "speed": 16,
+        "durationMs": 180,
+        "iframeMs": 220,
+        "cooldownMs": 1400
+      },
+      "skill1": {
+        "id": "gale_bash",
+        "name": "Gale Bash",
+        "damage": 34,
+        "range": 3.2,
+        "cooldownMs": 4500,
+        "knockback": 9,
+        "type": "melee_aoe"
+      },
+      "skill2": {
+        "id": "bulwark_banner",
+        "name": "Bulwark Banner",
+        "cooldownMs": 9000,
+        "durationMs": 6000,
+        "radius": 5,
+        "shieldAmount": 35,
+        "type": "aura"
+      }
     },
     "gale_tamer": {
       "id": "gale_tamer",
@@ -44,10 +206,39 @@
       "role": "Scout",
       "maxHp": 100,
       "moveSpeed": 7.4,
-      "basicAttack": { "damage": 16, "range": 10.5, "projectileSpeed": 22, "cooldownMs": 360, "knockback": 1.2, "type": "ranged" },
-      "dash": { "speed": 19, "durationMs": 200, "iframeMs": 260, "cooldownMs": 1100 },
-      "skill1": { "id": "winged_swoop", "name": "Winged Swoop", "damage": 38, "range": 9.0, "radius": 2.8, "cooldownMs": 4200, "knockback": 4.0, "type": "targeted_aoe" },
-      "skill2": { "id": "updraft_tether", "name": "Updraft", "cooldownMs": 7500, "durationMs": 4500, "radius": 5.5, "speedMultiplier": 1.35, "type": "buff" }
+      "basicAttack": {
+        "damage": 16,
+        "range": 10.5,
+        "projectileSpeed": 22,
+        "cooldownMs": 360,
+        "knockback": 1.2,
+        "type": "ranged"
+      },
+      "dash": {
+        "speed": 19,
+        "durationMs": 200,
+        "iframeMs": 260,
+        "cooldownMs": 1100
+      },
+      "skill1": {
+        "id": "winged_swoop",
+        "name": "Winged Swoop",
+        "damage": 38,
+        "range": 9,
+        "radius": 2.8,
+        "cooldownMs": 4200,
+        "knockback": 4,
+        "type": "targeted_aoe"
+      },
+      "skill2": {
+        "id": "updraft_tether",
+        "name": "Updraft",
+        "cooldownMs": 7500,
+        "durationMs": 4500,
+        "radius": 5.5,
+        "speedMultiplier": 1.35,
+        "type": "buff"
+      }
     },
     "runesmith": {
       "id": "runesmith",
@@ -55,10 +246,39 @@
       "role": "Artificer",
       "maxHp": 115,
       "moveSpeed": 6.5,
-      "basicAttack": { "damage": 20, "range": 2.5, "arcDeg": 110, "cooldownMs": 460, "knockback": 2.8, "type": "melee" },
-      "dash": { "speed": 15.5, "durationMs": 180, "iframeMs": 200, "cooldownMs": 1450 },
-      "skill1": { "id": "arc_pylon", "name": "Arc Pylon", "damage": 14, "range": 7.5, "cooldownMs": 6000, "durationMs": 10000, "fireIntervalMs": 950, "type": "deployable" },
-      "skill2": { "id": "mending_beacon", "name": "Mending Beacon", "healPerTick": 12, "radius": 4.8, "cooldownMs": 9500, "durationMs": 5000, "type": "heal_zone" }
+      "basicAttack": {
+        "damage": 20,
+        "range": 2.5,
+        "arcDeg": 110,
+        "cooldownMs": 460,
+        "knockback": 2.8,
+        "type": "melee"
+      },
+      "dash": {
+        "speed": 15.5,
+        "durationMs": 180,
+        "iframeMs": 200,
+        "cooldownMs": 1450
+      },
+      "skill1": {
+        "id": "arc_pylon",
+        "name": "Arc Pylon",
+        "damage": 14,
+        "range": 7.5,
+        "cooldownMs": 6000,
+        "durationMs": 10000,
+        "fireIntervalMs": 950,
+        "type": "deployable"
+      },
+      "skill2": {
+        "id": "mending_beacon",
+        "name": "Mending Beacon",
+        "healPerTick": 12,
+        "radius": 4.8,
+        "cooldownMs": 9500,
+        "durationMs": 5000,
+        "type": "heal_zone"
+      }
     },
     "tide_weaver": {
       "id": "tide_weaver",
@@ -66,10 +286,40 @@
       "role": "Arcanist",
       "maxHp": 95,
       "moveSpeed": 6.8,
-      "basicAttack": { "damage": 18, "range": 10.0, "projectileSpeed": 20, "cooldownMs": 400, "knockback": 1.5, "type": "ranged" },
-      "dash": { "speed": 20, "durationMs": 140, "iframeMs": 240, "cooldownMs": 1350 },
-      "skill1": { "id": "alchemical_flask", "name": "Sunfire Flask", "damage": 26, "range": 8.0, "radius": 3.2, "cooldownMs": 4800, "knockback": 2.0, "type": "targeted_aoe" },
-      "skill2": { "id": "rift_chain", "name": "Rift Chain", "damage": 32, "range": 9.5, "maxBounces": 3, "bounceRadius": 6.0, "cooldownMs": 6500, "type": "chain" }
+      "basicAttack": {
+        "damage": 18,
+        "range": 10,
+        "projectileSpeed": 20,
+        "cooldownMs": 400,
+        "knockback": 1.5,
+        "type": "ranged"
+      },
+      "dash": {
+        "speed": 20,
+        "durationMs": 140,
+        "iframeMs": 240,
+        "cooldownMs": 1350
+      },
+      "skill1": {
+        "id": "alchemical_flask",
+        "name": "Sunfire Flask",
+        "damage": 26,
+        "range": 8,
+        "radius": 3.2,
+        "cooldownMs": 4800,
+        "knockback": 2,
+        "type": "targeted_aoe"
+      },
+      "skill2": {
+        "id": "rift_chain",
+        "name": "Rift Chain",
+        "damage": 32,
+        "range": 9.5,
+        "maxBounces": 3,
+        "bounceRadius": 6,
+        "cooldownMs": 6500,
+        "type": "chain"
+      }
     }
   },
   "enemies": {
@@ -84,7 +334,11 @@
       "telegraphMs": 450,
       "attackCooldownMs": 1400,
       "relicDropChance": 0.65,
-      "xp": 15
+      "xp": 15,
+      "materialDrops": {
+        "sunwood": 0.5,
+        "bloom_herb": 0.35
+      }
     },
     "crystal_golem": {
       "id": "crystal_golem",
@@ -97,8 +351,12 @@
       "damage": 24,
       "telegraphMs": 850,
       "attackCooldownMs": 2200,
-      "relicDropChance": 1.0,
-      "xp": 40
+      "relicDropChance": 1,
+      "xp": 40,
+      "materialDrops": {
+        "sunwood": 1,
+        "amber_shard": 0.75
+      }
     }
   },
   "relics": {
@@ -108,5 +366,756 @@
       "tide": "sunbloom",
       "value": 1
     }
+  },
+  "materials": {
+    "sunstone_shard": {
+      "id": "sunstone_shard",
+      "name": "Sunstone Shard",
+      "tide": "sunbloom",
+      "kind": "relic"
+    },
+    "sunwood": {
+      "id": "sunwood",
+      "name": "Sunwood",
+      "tide": "sunbloom",
+      "kind": "material"
+    },
+    "amber_shard": {
+      "id": "amber_shard",
+      "name": "Amber Shard",
+      "tide": "sunbloom",
+      "kind": "material"
+    },
+    "bloom_herb": {
+      "id": "bloom_herb",
+      "name": "Bloom Herb",
+      "tide": "sunbloom",
+      "kind": "material"
+    },
+    "sunstone_core": {
+      "id": "sunstone_core",
+      "name": "Sunstone Core",
+      "tide": "sunbloom",
+      "kind": "boss_material"
+    }
+  },
+  "bosses": {
+    "sunstone_colossus": {
+      "id": "sunstone_colossus",
+      "name": "The Sunstone Colossus",
+      "tide": "sunbloom",
+      "maxHp": 1400,
+      "radius": 2.4,
+      "moveSpeed": 1.8,
+      "knockbackImmunity": true,
+      "knockbackMultiplier": 0,
+      "contactDamage": 12,
+      "aggroRange": 30,
+      "spawn": {
+        "trigger": "anchor_wave_cleared",
+        "alternateTrigger": "boss_altar_interact",
+        "oncePerIsland": true,
+        "position": {
+          "x": 0,
+          "z": -12
+        },
+        "introMs": 2000
+      },
+      "phaseTransition": {
+        "phase2AtHpFraction": 0.5,
+        "transitionInvulnerableMs": 1500
+      },
+      "phases": {
+        "1": {
+          "attacks": [
+            "ground_slam",
+            "solar_beam"
+          ],
+          "attackCooldownMultiplier": 1,
+          "moveSpeedMultiplier": 1
+        },
+        "2": {
+          "attacks": [
+            "ground_slam",
+            "solar_beam"
+          ],
+          "attackCooldownMultiplier": 0.75,
+          "moveSpeedMultiplier": 1.2,
+          "crystalWeakpointsActive": true
+        }
+      },
+      "attacks": {
+        "ground_slam": {
+          "id": "ground_slam",
+          "name": "Telegraphed Ground Slam",
+          "telegraphMs": 1300,
+          "telegraph": "expanding_amber_ring",
+          "startRadius": 1.5,
+          "radius": 7,
+          "damage": 34,
+          "knockback": 11,
+          "cooldownMs": 6000,
+          "recoveryMs": 900,
+          "centeredOn": "boss"
+        },
+        "solar_beam": {
+          "id": "solar_beam",
+          "name": "Rotating Solar Beam",
+          "telegraphMs": 1100,
+          "telegraph": "sweep_line",
+          "sweepDeg": 180,
+          "sweepDurationMs": 3000,
+          "beamLength": 22,
+          "beamWidth": 1.6,
+          "damagePerTick": 9,
+          "damageTickMs": 250,
+          "cooldownMs": 9000,
+          "recoveryMs": 800,
+          "direction": "alternate"
+        }
+      },
+      "crystalWeakpoints": {
+        "activeFromPhase": 2,
+        "count": 2,
+        "positions": [
+          "left_shoulder",
+          "chest"
+        ],
+        "hpEach": 160,
+        "damageMultiplier": 2,
+        "hitRadius": 0.9,
+        "staggerMsOnShatter": 2500,
+        "staggerMsWhenBothShattered": 4000,
+        "damageTakenMultiplierWhileStaggered": 1.5,
+        "respawn": false
+      },
+      "drops": {
+        "sunstone_core": 1,
+        "amber_shard": 6,
+        "sunstone_shard": 10,
+        "trophy": "sunstone_colossus",
+        "scaledByRingRelicMultiplier": true
+      },
+      "sprite": "/sprites/sunstone_colossus.png",
+      "animationSheet": "/sprites/sunstone_colossus_anim.png"
+    }
+  },
+  "deepDrift": {
+    "minRing": 1,
+    "maxRing": 4,
+    "choices": [
+      "fly_home",
+      "sail_deeper"
+    ],
+    "beaconActivatesOn": "boss_defeated",
+    "choiceRule": "party_shared_first_valid_choice",
+    "choiceWindowMs": 30000,
+    "defaultChoiceOnTimeout": "fly_home",
+    "flyHomeBankFraction": 1,
+    "sailDeeperKeepsCarried": true,
+    "wipeBankFraction": 0.5,
+    "wipeRounding": "floor",
+    "rings": {
+      "1": {
+        "ring": 1,
+        "zoneId": "sunbloom_ring1",
+        "enemyHpMultiplier": 1,
+        "enemyDamageMultiplier": 1,
+        "relicRewardMultiplier": 1,
+        "bossHpMultiplier": 1,
+        "skiffDockLevelRequired": 1
+      },
+      "2": {
+        "ring": 2,
+        "zoneId": "sunbloom_ring2",
+        "enemyHpMultiplier": 1.35,
+        "enemyDamageMultiplier": 1.2,
+        "relicRewardMultiplier": 1.5,
+        "bossHpMultiplier": 1.3,
+        "skiffDockLevelRequired": 1
+      },
+      "3": {
+        "ring": 3,
+        "zoneId": "sunbloom_ring3",
+        "enemyHpMultiplier": 1.8,
+        "enemyDamageMultiplier": 1.45,
+        "relicRewardMultiplier": 2.25,
+        "bossHpMultiplier": 1.7,
+        "skiffDockLevelRequired": 2
+      },
+      "4": {
+        "ring": 4,
+        "zoneId": "sunbloom_ring4",
+        "enemyHpMultiplier": 2.35,
+        "enemyDamageMultiplier": 1.75,
+        "relicRewardMultiplier": 3.25,
+        "bossHpMultiplier": 2.2,
+        "skiffDockLevelRequired": 3
+      }
+    }
+  },
+  "hubStations": {
+    "forge": {
+      "id": "forge",
+      "name": "Forge",
+      "maxLevel": 3,
+      "unlocksRecipeTierByLevel": {
+        "1": 1,
+        "2": 2,
+        "3": 3
+      },
+      "upgradeCosts": {
+        "2": {
+          "sunwood": 12,
+          "amber_shard": 6,
+          "bloom_herb": 4
+        },
+        "3": {
+          "sunwood": 24,
+          "amber_shard": 14,
+          "bloom_herb": 8,
+          "sunstone_core": 1
+        }
+      }
+    },
+    "skiff_dock": {
+      "id": "skiff_dock",
+      "name": "Skiff Dock",
+      "maxLevel": 3,
+      "maxRingByLevel": {
+        "1": 2,
+        "2": 3,
+        "3": 4
+      },
+      "upgradeCosts": {
+        "2": {
+          "sunwood": 14,
+          "amber_shard": 5,
+          "bloom_herb": 3
+        },
+        "3": {
+          "sunwood": 26,
+          "amber_shard": 12,
+          "bloom_herb": 6,
+          "sunstone_core": 2
+        }
+      }
+    },
+    "alchemy_spire": {
+      "id": "alchemy_spire",
+      "name": "Alchemy Spire",
+      "maxLevel": 3,
+      "upgradeCosts": {
+        "2": {
+          "bloom_herb": 10,
+          "sunwood": 6
+        },
+        "3": {
+          "bloom_herb": 18,
+          "amber_shard": 8,
+          "sunstone_core": 1
+        }
+      },
+      "note": "Milestone 2 persists the level only; elixir recipes arrive in a later milestone."
+    }
+  },
+  "forgeRecipes": {
+    "sky_knight_weapon_t1": {
+      "id": "sky_knight_weapon_t1",
+      "name": "Sunwood Greatsword",
+      "classId": "sky_knight",
+      "slot": "weapon",
+      "tier": 1,
+      "requiredForgeLevel": 1,
+      "cost": {
+        "sunwood": 6,
+        "sunstone_shard": 8
+      },
+      "bonuses": {
+        "attackDamageAdd": 4
+      }
+    },
+    "sky_knight_armor_t1": {
+      "id": "sky_knight_armor_t1",
+      "name": "Sunwood Kite Plate",
+      "classId": "sky_knight",
+      "slot": "armor",
+      "tier": 1,
+      "requiredForgeLevel": 1,
+      "cost": {
+        "sunwood": 5,
+        "bloom_herb": 4,
+        "sunstone_shard": 6
+      },
+      "bonuses": {
+        "maxHpAdd": 12
+      }
+    },
+    "sky_knight_weapon_t2": {
+      "id": "sky_knight_weapon_t2",
+      "name": "Ambersteel Greatsword",
+      "classId": "sky_knight",
+      "slot": "weapon",
+      "tier": 2,
+      "requiredForgeLevel": 2,
+      "cost": {
+        "sunwood": 12,
+        "amber_shard": 6,
+        "sunstone_shard": 18
+      },
+      "bonuses": {
+        "attackDamageAdd": 9
+      }
+    },
+    "sky_knight_armor_t2": {
+      "id": "sky_knight_armor_t2",
+      "name": "Amberguard Plate",
+      "classId": "sky_knight",
+      "slot": "armor",
+      "tier": 2,
+      "requiredForgeLevel": 2,
+      "cost": {
+        "sunwood": 10,
+        "bloom_herb": 8,
+        "amber_shard": 4,
+        "sunstone_shard": 14
+      },
+      "bonuses": {
+        "maxHpAdd": 26
+      }
+    },
+    "sky_knight_weapon_t3": {
+      "id": "sky_knight_weapon_t3",
+      "name": "Sunstone Greatsword",
+      "classId": "sky_knight",
+      "slot": "weapon",
+      "tier": 3,
+      "requiredForgeLevel": 3,
+      "cost": {
+        "sunwood": 18,
+        "amber_shard": 12,
+        "sunstone_core": 1,
+        "sunstone_shard": 30
+      },
+      "bonuses": {
+        "attackDamageAdd": 15,
+        "cooldownReduction": 0.05
+      }
+    },
+    "sky_knight_armor_t3": {
+      "id": "sky_knight_armor_t3",
+      "name": "Sunstone Aegis",
+      "classId": "sky_knight",
+      "slot": "armor",
+      "tier": 3,
+      "requiredForgeLevel": 3,
+      "cost": {
+        "sunwood": 16,
+        "bloom_herb": 12,
+        "amber_shard": 8,
+        "sunstone_core": 1,
+        "sunstone_shard": 24
+      },
+      "bonuses": {
+        "maxHpAdd": 42,
+        "cooldownReduction": 0.04
+      }
+    },
+    "gale_tamer_weapon_t1": {
+      "id": "gale_tamer_weapon_t1",
+      "name": "Sunwood Wind-Bow",
+      "classId": "gale_tamer",
+      "slot": "weapon",
+      "tier": 1,
+      "requiredForgeLevel": 1,
+      "cost": {
+        "sunwood": 6,
+        "sunstone_shard": 8
+      },
+      "bonuses": {
+        "attackDamageAdd": 4
+      }
+    },
+    "gale_tamer_armor_t1": {
+      "id": "gale_tamer_armor_t1",
+      "name": "Scout's Sunweave Cloak",
+      "classId": "gale_tamer",
+      "slot": "armor",
+      "tier": 1,
+      "requiredForgeLevel": 1,
+      "cost": {
+        "sunwood": 5,
+        "bloom_herb": 4,
+        "sunstone_shard": 6
+      },
+      "bonuses": {
+        "maxHpAdd": 12
+      }
+    },
+    "gale_tamer_weapon_t2": {
+      "id": "gale_tamer_weapon_t2",
+      "name": "Amberstring Wind-Bow",
+      "classId": "gale_tamer",
+      "slot": "weapon",
+      "tier": 2,
+      "requiredForgeLevel": 2,
+      "cost": {
+        "sunwood": 12,
+        "amber_shard": 6,
+        "sunstone_shard": 18
+      },
+      "bonuses": {
+        "attackDamageAdd": 9
+      }
+    },
+    "gale_tamer_armor_t2": {
+      "id": "gale_tamer_armor_t2",
+      "name": "Amberwind Cloak",
+      "classId": "gale_tamer",
+      "slot": "armor",
+      "tier": 2,
+      "requiredForgeLevel": 2,
+      "cost": {
+        "sunwood": 10,
+        "bloom_herb": 8,
+        "amber_shard": 4,
+        "sunstone_shard": 14
+      },
+      "bonuses": {
+        "maxHpAdd": 26
+      }
+    },
+    "gale_tamer_weapon_t3": {
+      "id": "gale_tamer_weapon_t3",
+      "name": "Sunstone Wind-Bow",
+      "classId": "gale_tamer",
+      "slot": "weapon",
+      "tier": 3,
+      "requiredForgeLevel": 3,
+      "cost": {
+        "sunwood": 18,
+        "amber_shard": 12,
+        "sunstone_core": 1,
+        "sunstone_shard": 30
+      },
+      "bonuses": {
+        "attackDamageAdd": 15,
+        "cooldownReduction": 0.05
+      }
+    },
+    "gale_tamer_armor_t3": {
+      "id": "gale_tamer_armor_t3",
+      "name": "Sunstone Gale Mantle",
+      "classId": "gale_tamer",
+      "slot": "armor",
+      "tier": 3,
+      "requiredForgeLevel": 3,
+      "cost": {
+        "sunwood": 16,
+        "bloom_herb": 12,
+        "amber_shard": 8,
+        "sunstone_core": 1,
+        "sunstone_shard": 24
+      },
+      "bonuses": {
+        "maxHpAdd": 42,
+        "cooldownReduction": 0.04
+      }
+    },
+    "runesmith_weapon_t1": {
+      "id": "runesmith_weapon_t1",
+      "name": "Sunwood Rune Hammer",
+      "classId": "runesmith",
+      "slot": "weapon",
+      "tier": 1,
+      "requiredForgeLevel": 1,
+      "cost": {
+        "sunwood": 6,
+        "sunstone_shard": 8
+      },
+      "bonuses": {
+        "attackDamageAdd": 4
+      }
+    },
+    "runesmith_armor_t1": {
+      "id": "runesmith_armor_t1",
+      "name": "Runesmith's Sunhide Apron",
+      "classId": "runesmith",
+      "slot": "armor",
+      "tier": 1,
+      "requiredForgeLevel": 1,
+      "cost": {
+        "sunwood": 5,
+        "bloom_herb": 4,
+        "sunstone_shard": 6
+      },
+      "bonuses": {
+        "maxHpAdd": 12
+      }
+    },
+    "runesmith_weapon_t2": {
+      "id": "runesmith_weapon_t2",
+      "name": "Amber-Etched Rune Hammer",
+      "classId": "runesmith",
+      "slot": "weapon",
+      "tier": 2,
+      "requiredForgeLevel": 2,
+      "cost": {
+        "sunwood": 12,
+        "amber_shard": 6,
+        "sunstone_shard": 18
+      },
+      "bonuses": {
+        "attackDamageAdd": 9
+      }
+    },
+    "runesmith_armor_t2": {
+      "id": "runesmith_armor_t2",
+      "name": "Amber-Riveted Apron",
+      "classId": "runesmith",
+      "slot": "armor",
+      "tier": 2,
+      "requiredForgeLevel": 2,
+      "cost": {
+        "sunwood": 10,
+        "bloom_herb": 8,
+        "amber_shard": 4,
+        "sunstone_shard": 14
+      },
+      "bonuses": {
+        "maxHpAdd": 26
+      }
+    },
+    "runesmith_weapon_t3": {
+      "id": "runesmith_weapon_t3",
+      "name": "Sunstone Rune Hammer",
+      "classId": "runesmith",
+      "slot": "weapon",
+      "tier": 3,
+      "requiredForgeLevel": 3,
+      "cost": {
+        "sunwood": 18,
+        "amber_shard": 12,
+        "sunstone_core": 1,
+        "sunstone_shard": 30
+      },
+      "bonuses": {
+        "attackDamageAdd": 15,
+        "cooldownReduction": 0.05
+      }
+    },
+    "runesmith_armor_t3": {
+      "id": "runesmith_armor_t3",
+      "name": "Sunstone Artificer Mail",
+      "classId": "runesmith",
+      "slot": "armor",
+      "tier": 3,
+      "requiredForgeLevel": 3,
+      "cost": {
+        "sunwood": 16,
+        "bloom_herb": 12,
+        "amber_shard": 8,
+        "sunstone_core": 1,
+        "sunstone_shard": 24
+      },
+      "bonuses": {
+        "maxHpAdd": 42,
+        "cooldownReduction": 0.04
+      }
+    },
+    "tide_weaver_weapon_t1": {
+      "id": "tide_weaver_weapon_t1",
+      "name": "Sunwood Tide Staff",
+      "classId": "tide_weaver",
+      "slot": "weapon",
+      "tier": 1,
+      "requiredForgeLevel": 1,
+      "cost": {
+        "sunwood": 6,
+        "sunstone_shard": 8
+      },
+      "bonuses": {
+        "attackDamageAdd": 4
+      }
+    },
+    "tide_weaver_armor_t1": {
+      "id": "tide_weaver_armor_t1",
+      "name": "Tide-Weaver's Sunweave Robe",
+      "classId": "tide_weaver",
+      "slot": "armor",
+      "tier": 1,
+      "requiredForgeLevel": 1,
+      "cost": {
+        "sunwood": 5,
+        "bloom_herb": 4,
+        "sunstone_shard": 6
+      },
+      "bonuses": {
+        "maxHpAdd": 12
+      }
+    },
+    "tide_weaver_weapon_t2": {
+      "id": "tide_weaver_weapon_t2",
+      "name": "Amber-Cored Tide Staff",
+      "classId": "tide_weaver",
+      "slot": "weapon",
+      "tier": 2,
+      "requiredForgeLevel": 2,
+      "cost": {
+        "sunwood": 12,
+        "amber_shard": 6,
+        "sunstone_shard": 18
+      },
+      "bonuses": {
+        "attackDamageAdd": 9
+      }
+    },
+    "tide_weaver_armor_t2": {
+      "id": "tide_weaver_armor_t2",
+      "name": "Amberthread Robe",
+      "classId": "tide_weaver",
+      "slot": "armor",
+      "tier": 2,
+      "requiredForgeLevel": 2,
+      "cost": {
+        "sunwood": 10,
+        "bloom_herb": 8,
+        "amber_shard": 4,
+        "sunstone_shard": 14
+      },
+      "bonuses": {
+        "maxHpAdd": 26
+      }
+    },
+    "tide_weaver_weapon_t3": {
+      "id": "tide_weaver_weapon_t3",
+      "name": "Sunstone Tide Staff",
+      "classId": "tide_weaver",
+      "slot": "weapon",
+      "tier": 3,
+      "requiredForgeLevel": 3,
+      "cost": {
+        "sunwood": 18,
+        "amber_shard": 12,
+        "sunstone_core": 1,
+        "sunstone_shard": 30
+      },
+      "bonuses": {
+        "attackDamageAdd": 15,
+        "cooldownReduction": 0.05
+      }
+    },
+    "tide_weaver_armor_t3": {
+      "id": "tide_weaver_armor_t3",
+      "name": "Sunstone Starweave Robe",
+      "classId": "tide_weaver",
+      "slot": "armor",
+      "tier": 3,
+      "requiredForgeLevel": 3,
+      "cost": {
+        "sunwood": 16,
+        "bloom_herb": 12,
+        "amber_shard": 8,
+        "sunstone_core": 1,
+        "sunstone_shard": 24
+      },
+      "bonuses": {
+        "maxHpAdd": 42,
+        "cooldownReduction": 0.04
+      }
+    }
+  },
+  "gearRules": {
+    "slots": [
+      "weapon",
+      "armor"
+    ],
+    "classLocked": true,
+    "attackDamageFormula": "(class.basicAttack.damage + sum(equipped.attackDamageAdd)) * product(equipped.attackDamageMultiplier ?? 1)",
+    "maxHpFormula": "class.maxHp + sum(equipped.maxHpAdd)",
+    "cooldownFormula": "baseCooldownMs * (1 - min(maxCooldownReduction, sum(equipped.cooldownReduction)))",
+    "maxCooldownReduction": 0.4,
+    "appliesTo": "basicAttack and skill damage use the attack damage formula; dash is unaffected",
+    "higherTierReplacesLowerInSameSlot": true
+  },
+  "protocol": {
+    "clientMessages": {
+      "dock_choice": {
+        "type": "dock_choice",
+        "choice": "fly_home | sail_deeper"
+      },
+      "craft_item": {
+        "type": "craft_item",
+        "recipeId": "string (key of forgeRecipes)"
+      },
+      "upgrade_station": {
+        "type": "upgrade_station",
+        "stationId": "forge | skiff_dock | alchemy_spire"
+      },
+      "equip_item": {
+        "type": "equip_item",
+        "itemId": "string (crafted recipe id)",
+        "slot": "weapon | armor"
+      },
+      "request_hub_state": {
+        "type": "request_hub_state"
+      }
+    },
+    "serverMessages": {
+      "hub_state": {
+        "type": "hub_state",
+        "hub": "HubState"
+      },
+      "dock_beacon": {
+        "type": "dock_beacon",
+        "active": "boolean",
+        "ring": "number",
+        "nextRing": "number | null",
+        "sailDeeperLocked": "boolean",
+        "lockReason": "string | null"
+      },
+      "action_result": {
+        "type": "action_result",
+        "action": "dock_choice | craft_item | upgrade_station | equip_item",
+        "ok": "boolean",
+        "code": "string | null",
+        "message": "string | null"
+      }
+    },
+    "http": {
+      "GET /api/worlds/:roomCode/hub": "Returns the same HubState object as the hub_state message. Read-only."
+    }
+  },
+  "assets": {
+    "music": {
+      "sky_haven": "/audio/music/sky-haven.mp3",
+      "sunbloom": "/audio/music/sunbloom.mp3"
+    },
+    "sfx": {
+      "sword": "/audio/sfx/sword.wav",
+      "bow": "/audio/sfx/bow.wav",
+      "magic": "/audio/sfx/magic.wav",
+      "hit": "/audio/sfx/hit.wav",
+      "dash": "/audio/sfx/dash.wav",
+      "pickup": "/audio/sfx/pickup.wav",
+      "boss_slam": "/audio/sfx/boss_slam.wav",
+      "boss_beam": "/audio/sfx/boss_beam.wav",
+      "fanfare": "/audio/sfx/fanfare.wav",
+      "ui_click": "/audio/sfx/ui_click.wav"
+    },
+    "vfx": {
+      "hit_spark": "/vfx/hit_spark.png",
+      "solar_burst": "/vfx/solar_burst.png",
+      "death_dissolve": "/vfx/death_dissolve.png",
+      "waterfall": "/vfx/waterfall.png"
+    },
+    "sprites": {
+      "sunstone_colossus": "/sprites/sunstone_colossus.png",
+      "sunstone_colossus_anim": "/sprites/sunstone_colossus_anim.png"
+    },
+    "diskRoot": "public/",
+    "optional": [
+      "/sprites/sunstone_colossus_anim.png"
+    ]
   }
 }

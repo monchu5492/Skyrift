@@ -491,3 +491,289 @@ describe('HD-2D cast rollout & layered vertical vista', () => {
     });
   }
 });
+
+// ---------------------------------------------------------------------------
+// Milestone 2
+// ---------------------------------------------------------------------------
+import {
+  BOSS_ALTAR_POSITION,
+  BOSS_KINDS,
+  VFX_ASSET_PATHS,
+  createBossBeamMesh,
+  createBossModel,
+  createBossSlamTelegraph,
+  createSunbloomBossAltar,
+  createVfxBurst,
+  loadVfxTexture,
+  type SkyHavenWorldHandle,
+} from '../index';
+
+function countGeometries(root: THREE.Object3D): number {
+  return geometries(root).length;
+}
+
+function isVisibleInTree(o: THREE.Object3D): boolean {
+  let cur: THREE.Object3D | null = o;
+  while (cur) {
+    if (!cur.visible) return false;
+    cur = cur.parent;
+  }
+  return true;
+}
+
+describe('milestone 2: sunbloom boss altar', () => {
+  it('exports BOSS_ALTAR_POSITION at (0, -12) and places boss_altar there', () => {
+    expect(BOSS_ALTAR_POSITION).toEqual({ x: 0, z: -12 });
+    const sun = createSunbloomIsland(24);
+    const altar = worldPos(sun.group, 'boss_altar');
+    expect(altar.x).toBeCloseTo(0, 5);
+    expect(altar.z).toBeCloseTo(-12, 5);
+    const beacon = worldPos(sun.group, 'return_beacon_dock');
+    expect(beacon.z).toBeCloseTo(-18, 5);
+    expect(sun.group.getObjectByName('altar_solar_dial')).toBeDefined();
+    expect(sun.group.getObjectByName('altar_sunstone_core')).toBeDefined();
+    let braziers = 0;
+    sun.group.traverse((o) => {
+      if (o.name === 'altar_brazier_flame') braziers++;
+    });
+    expect(braziers).toBe(4);
+
+    // Nothing else crowds the altar or the beacon.
+    sun.group.updateMatrixWorld(true);
+    for (const name of ['ruin_pillar', 'sunstone_outcrop', 'amber_crystal_spire', 'grass_tuft']) {
+      sun.group.traverse((o) => {
+        if (o.name !== name) return;
+        const p = o.getWorldPosition(new THREE.Vector3());
+        expect(Math.hypot(p.x - 0, p.z + 12)).toBeGreaterThan(3.2);
+        expect(Math.hypot(p.x - 0, p.z + 18)).toBeGreaterThan(3.2);
+      });
+    }
+    const box = new THREE.Box3().setFromObject(sun.group.getObjectByName('boss_altar')!);
+    // AABB of the 22.5deg-rotated octagon; the dais radius itself is 2.6 (+0.15 lip).
+    expect(box.max.x - box.min.x).toBeLessThan(7.4);
+    const lower = sun.group.getObjectByName('altar_step_lower') as THREE.Mesh;
+    expect((lower.geometry as THREE.CylinderGeometry).parameters.radiusTop).toBeCloseTo(2.6, 5);
+    expect(() => sun.animate(2)).not.toThrow();
+    expect(countTriangles(sun.group)).toBeLessThan(12000);
+  });
+
+  it('createSunbloomBossAltar builds a standalone animatable altar', () => {
+    const altar = createSunbloomBossAltar();
+    expect(altar.group.name).toBe('boss_altar');
+    expectValidGeometry(altar.group);
+    expectPixelTextures(altar.group);
+    const dial = altar.group.getObjectByName('altar_solar_dial') as THREE.Mesh;
+    const map = (dial.material as THREE.MeshLambertMaterial).map!;
+    expect(map.magFilter).toBe(THREE.NearestFilter);
+    for (let t = 0; t < 3; t += 0.1) altar.animate(t);
+    altar.setActive(true);
+    expect(altar.isActive()).toBe(true);
+    expect(() => altar.animate(3.2)).not.toThrow();
+    expect(countTriangles(altar.group)).toBeLessThan(1500);
+  });
+});
+
+describe('milestone 2: sky-haven station upgrades', () => {
+  const tierNames = [
+    'forge_upgrade_lv2',
+    'forge_upgrade_lv3',
+    'skiff_dock_upgrade_lv2',
+    'skiff_dock_upgrade_lv3',
+    'launch_portal_lv2',
+    'launch_portal_lv3',
+    'sky_skiff_lv3',
+    'alchemy_spire_upgrade_lv2',
+    'alchemy_spire_upgrade_lv3',
+  ];
+
+  it('defaults to Lv 1 and toggles tiers via visibility without allocating geometry', () => {
+    const haven: SkyHavenWorldHandle = createSkyHavenIsland(18);
+    expect(typeof haven.setStationLevel).toBe('function');
+    expect(typeof haven.applyHubLevels).toBe('function');
+    for (const s of ['forge', 'skiff_dock', 'alchemy_spire'] as const) expect(haven.getStationLevel(s)).toBe(1);
+    for (const n of tierNames) {
+      const o = haven.group.getObjectByName(n);
+      expect(o, n).toBeDefined();
+      expect(isVisibleInTree(o!), n).toBe(false);
+    }
+    const geoBefore = countGeometries(haven.group);
+    const trisBefore = countTriangles(haven.group);
+
+    haven.setStationLevel('forge', 2);
+    expect(haven.getStationLevel('forge')).toBe(2);
+    expect(isVisibleInTree(haven.group.getObjectByName('forge_upgrade_lv2')!)).toBe(true);
+    expect(isVisibleInTree(haven.group.getObjectByName('forge_upgrade_lv3')!)).toBe(false);
+    expect(isVisibleInTree(haven.group.getObjectByName('skiff_dock_upgrade_lv2')!)).toBe(false);
+
+    haven.setStationLevel('skiff_dock', 3);
+    for (const n of ['skiff_dock_upgrade_lv2', 'skiff_dock_upgrade_lv3', 'launch_portal_lv2', 'launch_portal_lv3', 'sky_skiff_lv3']) {
+      expect(isVisibleInTree(haven.group.getObjectByName(n)!), n).toBe(true);
+    }
+
+    haven.applyHubLevels({ forge: 3, alchemy_spire: 3 });
+    for (const n of tierNames) expect(isVisibleInTree(haven.group.getObjectByName(n)!), n).toBe(true);
+    expect(haven.getStationLevel('forge')).toBe(3);
+    expect(haven.getStationLevel('alchemy_spire')).toBe(3);
+
+    haven.applyHubLevels({ alchemy_spire: 1 });
+    expect(isVisibleInTree(haven.group.getObjectByName('alchemy_spire_upgrade_lv2')!)).toBe(false);
+    expect(haven.getStationLevel('forge')).toBe(3);
+
+    // clamps + ignores junk
+    haven.setStationLevel('forge', 9 as 3);
+    expect(haven.getStationLevel('forge')).toBe(3);
+    haven.setStationLevel('forge', 0 as 1);
+    expect(haven.getStationLevel('forge')).toBe(1);
+    expect(() => haven.applyHubLevels({})).not.toThrow();
+
+    for (let t = 0; t < 2; t += 0.1) haven.animate(t);
+    expect(countGeometries(haven.group)).toBe(geoBefore);
+    expect(countTriangles(haven.group)).toBe(trisBefore);
+    expect(trisBefore).toBeLessThan(12000);
+
+    // existing callers using only { group, animate }
+    const legacy: { group: THREE.Group; animate(t: number): void } = haven;
+    expect(() => legacy.animate(3)).not.toThrow();
+    const dock = worldPos(haven.group, 'skiff_dock');
+    expect(dock.z).toBeCloseTo(-13, 5);
+  });
+});
+
+describe('milestone 2: sunstone colossus boss', () => {
+  it('instantiates the procedural HD-2D rig in Node with shadows and lean budget', () => {
+    expect(BOSS_KINDS).toEqual(['sunstone_colossus']);
+    const boss = createBossModel('sunstone_colossus');
+    expect(boss.group.name).toBe('boss_sunstone_colossus');
+    expect(boss.group.userData.spriteSource).toBe('procedural');
+    expectValidGeometry(boss.group);
+    expectPixelTextures(boss.group);
+    const sprite = boss.group.getObjectByName('boss_sunstone_colossus_sprite') as THREE.Mesh;
+    expect(sprite).toBeDefined();
+    expect(sprite.castShadow).toBe(true);
+    expect(sprite.customDepthMaterial).toBeInstanceOf(THREE.MeshDepthMaterial);
+    const map = (sprite.material as THREE.MeshLambertMaterial).map!;
+    expect(map.magFilter).toBe(THREE.NearestFilter);
+    expect(map.generateMipmaps).toBe(false);
+    expect((map.image as { width: number }).width).toBe(96);
+
+    boss.group.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(sprite);
+    expect(box.min.y).toBeGreaterThanOrEqual(-0.05);
+    expect(box.max.y).toBeGreaterThan(3.4);
+    expect(box.max.y).toBeLessThan(4.2);
+
+    expect(countTriangles(boss.group)).toBeLessThan(200);
+    expect(countDrawCalls(boss.group)).toBeLessThanOrEqual(8);
+  });
+
+  it('animates every boss state, phases and weakpoints', () => {
+    const boss = createBossModel('sunstone_colossus', { spriteUrl: '/sprites/missing.png' });
+    const sprite = boss.group.getObjectByName('boss_sunstone_colossus_sprite') as THREE.Mesh;
+    const states = ['idle', 'walk', 'slam_telegraph', 'slam', 'beam_telegraph', 'beam', 'staggered', 'telegraph', 'attack'] as const;
+    let t = 0;
+    for (const st of states) {
+      for (let i = 0; i < 10; i++) {
+        t += 1 / 20;
+        expect(() => boss.animate(t, st, { telegraphProgress: i / 10, beamAngleRad: i * 0.3 })).not.toThrow();
+      }
+    }
+    const idleMap = (sprite.material as THREE.MeshLambertMaterial).map;
+    boss.animate(t + 0.1, 'idle');
+    const a = (sprite.material as THREE.MeshLambertMaterial).map;
+    boss.setPhase(2);
+    boss.animate(t + 0.2, 'idle', { phase: 2 });
+    const b = (sprite.material as THREE.MeshLambertMaterial).map;
+    expect(b).not.toBe(a);
+    expect(boss.group.getObjectByName('phase2_solar_aura')!.visible).toBe(true);
+    boss.setWeakpoints(false, true);
+    boss.animate(t + 0.3, 'idle');
+    const c = (sprite.material as THREE.MeshLambertMaterial).map;
+    boss.setWeakpoints(false, false);
+    boss.animate(t + 0.4, 'staggered');
+    const d = (sprite.material as THREE.MeshLambertMaterial).map;
+    expect(c).not.toBe(b);
+    expect(d).not.toBe(c);
+    expect(idleMap).toBeDefined();
+    boss.setPhase(1);
+    expect(boss.group.getObjectByName('phase2_solar_aura')!.visible).toBe(false);
+    expect(() => boss.flashHit()).not.toThrow();
+    expect(() => boss.updateFlash?.(0.05)).not.toThrow();
+    expect(() => boss.animate(t + 1)).not.toThrow();
+    expect(() => boss.dispose?.()).not.toThrow();
+  });
+
+  it('builds slam and beam telegraph helpers', () => {
+    const slam = createBossSlamTelegraph(7);
+    expect(slam.group.name).toBe('boss_slam_telegraph');
+    expect(() => slam.update(0, 0)).not.toThrow();
+    expect(() => slam.update(1, 0.5)).not.toThrow();
+    slam.dispose();
+    const beam = createBossBeamMesh(22, 1.6);
+    expect(beam.group.name).toBe('boss_solar_beam');
+    beam.setTelegraph(true);
+    beam.setAngle(Math.PI / 3);
+    beam.update(1);
+    beam.setTelegraph(false);
+    beam.dispose();
+  });
+});
+
+describe('milestone 2: vfx hookups', () => {
+  it('exposes manifest paths and node-safe NearestFilter fallbacks', () => {
+    expect(VFX_ASSET_PATHS).toEqual({
+      hit_spark: '/vfx/hit_spark.png',
+      solar_burst: '/vfx/solar_burst.png',
+      death_dissolve: '/vfx/death_dissolve.png',
+      waterfall: '/vfx/waterfall.png',
+    });
+    for (const k of ['hit_spark', 'solar_burst', 'death_dissolve', 'waterfall'] as const) {
+      const tex = loadVfxTexture(k);
+      expect(tex).toBeInstanceOf(THREE.Texture);
+      expect(tex.magFilter).toBe(THREE.NearestFilter);
+      expect(tex.minFilter).toBe(THREE.NearestFilter);
+      expect(tex.generateMipmaps).toBe(false);
+      expect(loadVfxTexture(k)).toBe(tex);
+    }
+  });
+
+  it('plays and finishes burst lifecycles', () => {
+    for (const k of ['hit_spark', 'solar_burst', 'death_dissolve'] as const) {
+      const fx = createVfxBurst(k);
+      expect(fx.group.visible).toBe(false);
+      fx.play(1, 0.5, -2);
+      expect(fx.group.visible).toBe(true);
+      expect(fx.group.position.x).toBe(1);
+      expectPixelTextures(fx.group);
+      let alive = true;
+      let steps = 0;
+      while (alive && steps < 500) {
+        alive = fx.update(1 / 60);
+        steps++;
+      }
+      expect(alive).toBe(false);
+      expect(steps).toBeGreaterThan(5);
+      expect(fx.group.visible).toBe(false);
+      fx.play(0, 0, 0);
+      expect(fx.update(0.01)).toBe(true);
+      expect(countTriangles(fx.group)).toBe(2);
+      fx.dispose();
+    }
+  });
+
+  it('waterfalls use a clone of the shared waterfall VFX texture', () => {
+    const shared = loadVfxTexture('waterfall');
+    const haven = createSkyHavenIsland(18);
+    const sun = createSunbloomIsland(24);
+    let found = 0;
+    for (const root of [haven.group, sun.group]) {
+      root.traverse((o) => {
+        if (o.name !== 'waterfall_sheet') return;
+        found++;
+        const map = ((o as THREE.Mesh).material as THREE.MeshLambertMaterial).map!;
+        expect(map.source).toBe(shared.source);
+        expect(map.magFilter).toBe(THREE.NearestFilter);
+      });
+    }
+    expect(found).toBeGreaterThanOrEqual(4);
+  });
+});

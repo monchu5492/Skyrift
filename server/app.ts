@@ -6,6 +6,8 @@ import express from 'express';
 import { WebSocketServer } from 'ws';
 import { SKYRIFT_DATA, parseClientMessage } from '../src/shared/index.js';
 import type { SkyriftData } from '../src/shared/index.js';
+import { createMemoryStore } from './db.js';
+import type { SkyriftStore } from './db.js';
 import { RoomManager } from './roomManager.js';
 import { captureServerError, setupExpressSentry } from './sentry.js';
 import type { WebSocket } from 'ws';
@@ -15,6 +17,7 @@ export interface SkyriftAppHandle {
   server: http.Server;
   wss: WebSocketServer;
   roomManager: RoomManager;
+  store: SkyriftStore;
   close: () => Promise<void>;
 }
 
@@ -33,11 +36,14 @@ function resolveDistDir(): string | null {
   return null;
 }
 
-export function createSkyriftApp(data: SkyriftData = SKYRIFT_DATA): SkyriftAppHandle {
+export function createSkyriftApp(
+  data: SkyriftData = SKYRIFT_DATA,
+  store: SkyriftStore = createMemoryStore(),
+): SkyriftAppHandle {
   const app = express();
   app.use(express.json());
 
-  const roomManager = new RoomManager(data);
+  const roomManager = new RoomManager(data, store);
 
   app.get('/api/health', (_req, res) => {
     res.json({
@@ -54,6 +60,19 @@ export function createSkyriftApp(data: SkyriftData = SKYRIFT_DATA): SkyriftAppHa
       return;
     }
     res.json(summary);
+  });
+
+  app.get('/api/worlds/:roomCode/hub', async (req, res, next) => {
+    try {
+      const hub = await roomManager.getHubWorldState(req.params.roomCode);
+      if (!hub) {
+        res.status(404).json({ error: 'World not found' });
+        return;
+      }
+      res.json(hub);
+    } catch (err) {
+      next(err);
+    }
   });
 
   const distDir = resolveDistDir();
@@ -106,7 +125,6 @@ export function createSkyriftApp(data: SkyriftData = SKYRIFT_DATA): SkyriftAppHa
           }
           roomManager.handleMessage(ws, parsed);
         } catch (err) {
-          // An unexpected exception must not crash the server or strand the client.
           reportWsError(ws, err, 'message');
           if (ws.readyState === ws.OPEN) {
             try {
@@ -133,7 +151,6 @@ export function createSkyriftApp(data: SkyriftData = SKYRIFT_DATA): SkyriftAppHa
       });
 
       ws.on('error', () => {
-        // Socket-level errors (e.g. client dropped mid-frame) are expected; just clean up.
         try {
           roomManager.handleDisconnect(ws);
         } catch (cleanupErr) {
@@ -152,15 +169,16 @@ export function createSkyriftApp(data: SkyriftData = SKYRIFT_DATA): SkyriftAppHa
 
   const close = async (): Promise<void> => {
     roomManager.dispose();
+    await new Promise<void>((resolve) => wss.close(() => resolve()));
     await new Promise<void>((resolve) => {
-      wss.close(() => resolve());
+      if (server.listening) {
+        server.close(() => resolve());
+      } else {
+        resolve();
+      }
     });
-    if (server.listening) {
-      await new Promise<void>((resolve, reject) => {
-        server.close((err) => (err ? reject(err) : resolve()));
-      });
-    }
+    await store.close();
   };
 
-  return { app, server, wss, roomManager, close };
+  return { app, server, wss, roomManager, store, close };
 }
