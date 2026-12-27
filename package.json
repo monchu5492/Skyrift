@@ -1,0 +1,31 @@
+{
+  "name": "skyrift",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "dev:server": "tsx watch server/index.ts",
+    "typecheck": "tsc --noEmit && tsc -p server/tsconfig.json --noEmit",
+    "test": "vitest run",
+    "build": "tsc --noEmit && tsc -p server/tsconfig.json --noEmit && vite build && tsc -p server/tsconfig.json",
+    "start": "node dist-server/server/index.js"
+  },
+  "dependencies": {
+    "@sentry/browser": "^11.29.0",
+    "@sentry/node": "^11.29.0",
+    "express": "^4.21.2",
+    "three": "^0.172.0",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.0",
+    "@types/node": "^22.10.5",
+    "@types/three": "^0.172.0",
+    "@types/ws": "^8.5.14",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3",
+    "vite": "^6.0.11",
+    "vitest": "^2.1.9"
+  }
+}

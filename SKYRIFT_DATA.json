@@ -1,0 +1,112 @@
+{
+  "schemaVersion": "0.1.0",
+  "simulation": {
+    "tickRateHz": 20,
+    "maxPlayersPerRoom": 4,
+    "defaultZone": "sky_haven"
+  },
+  "zones": {
+    "sky_haven": {
+      "id": "sky_haven",
+      "name": "Sky-Haven",
+      "tide": "haven",
+      "radius": 18,
+      "spawn": { "x": 0, "z": 4 },
+      "dockPortal": { "x": 0, "z": -13, "radius": 3.2 },
+      "combatEnabled": false
+    },
+    "sunbloom_ring1": {
+      "id": "sunbloom_ring1",
+      "name": "Sunbloom Mesa (Ring 1)",
+      "tide": "sunbloom",
+      "radius": 24,
+      "spawn": { "x": 0, "z": 16 },
+      "returnPortal": { "x": 0, "z": -18, "radius": 3.2 },
+      "combatEnabled": true,
+      "relicGoal": 5
+    }
+  },
+  "classes": {
+    "sky_knight": {
+      "id": "sky_knight",
+      "name": "Sky-Knight",
+      "role": "Vanguard",
+      "maxHp": 130,
+      "moveSpeed": 6.4,
+      "basicAttack": { "damage": 22, "range": 2.6, "arcDeg": 120, "cooldownMs": 420, "knockback": 3.5, "type": "melee" },
+      "dash": { "speed": 16, "durationMs": 180, "iframeMs": 220, "cooldownMs": 1400 },
+      "skill1": { "id": "gale_bash", "name": "Gale Bash", "damage": 34, "range": 3.2, "cooldownMs": 4500, "knockback": 9.0, "type": "melee_aoe" },
+      "skill2": { "id": "bulwark_banner", "name": "Bulwark Banner", "cooldownMs": 9000, "durationMs": 6000, "radius": 5.0, "shieldAmount": 35, "type": "aura" }
+    },
+    "gale_tamer": {
+      "id": "gale_tamer",
+      "name": "Gale-Tamer",
+      "role": "Scout",
+      "maxHp": 100,
+      "moveSpeed": 7.4,
+      "basicAttack": { "damage": 16, "range": 10.5, "projectileSpeed": 22, "cooldownMs": 360, "knockback": 1.2, "type": "ranged" },
+      "dash": { "speed": 19, "durationMs": 200, "iframeMs": 260, "cooldownMs": 1100 },
+      "skill1": { "id": "winged_swoop", "name": "Winged Swoop", "damage": 38, "range": 9.0, "radius": 2.8, "cooldownMs": 4200, "knockback": 4.0, "type": "targeted_aoe" },
+      "skill2": { "id": "updraft_tether", "name": "Updraft", "cooldownMs": 7500, "durationMs": 4500, "radius": 5.5, "speedMultiplier": 1.35, "type": "buff" }
+    },
+    "runesmith": {
+      "id": "runesmith",
+      "name": "Runesmith",
+      "role": "Artificer",
+      "maxHp": 115,
+      "moveSpeed": 6.5,
+      "basicAttack": { "damage": 20, "range": 2.5, "arcDeg": 110, "cooldownMs": 460, "knockback": 2.8, "type": "melee" },
+      "dash": { "speed": 15.5, "durationMs": 180, "iframeMs": 200, "cooldownMs": 1450 },
+      "skill1": { "id": "arc_pylon", "name": "Arc Pylon", "damage": 14, "range": 7.5, "cooldownMs": 6000, "durationMs": 10000, "fireIntervalMs": 950, "type": "deployable" },
+      "skill2": { "id": "mending_beacon", "name": "Mending Beacon", "healPerTick": 12, "radius": 4.8, "cooldownMs": 9500, "durationMs": 5000, "type": "heal_zone" }
+    },
+    "tide_weaver": {
+      "id": "tide_weaver",
+      "name": "Tide-Weaver",
+      "role": "Arcanist",
+      "maxHp": 95,
+      "moveSpeed": 6.8,
+      "basicAttack": { "damage": 18, "range": 10.0, "projectileSpeed": 20, "cooldownMs": 400, "knockback": 1.5, "type": "ranged" },
+      "dash": { "speed": 20, "durationMs": 140, "iframeMs": 240, "cooldownMs": 1350 },
+      "skill1": { "id": "alchemical_flask", "name": "Sunfire Flask", "damage": 26, "range": 8.0, "radius": 3.2, "cooldownMs": 4800, "knockback": 2.0, "type": "targeted_aoe" },
+      "skill2": { "id": "rift_chain", "name": "Rift Chain", "damage": 32, "range": 9.5, "maxBounces": 3, "bounceRadius": 6.0, "cooldownMs": 6500, "type": "chain" }
+    }
+  },
+  "enemies": {
+    "moss_sprite": {
+      "id": "moss_sprite",
+      "name": "Moss Sprite",
+      "maxHp": 55,
+      "moveSpeed": 4.1,
+      "aggroRange": 10.5,
+      "attackRange": 1.9,
+      "damage": 10,
+      "telegraphMs": 450,
+      "attackCooldownMs": 1400,
+      "relicDropChance": 0.65,
+      "xp": 15
+    },
+    "crystal_golem": {
+      "id": "crystal_golem",
+      "name": "Crystal Golem",
+      "maxHp": 145,
+      "moveSpeed": 2.6,
+      "aggroRange": 11.5,
+      "attackRange": 2.8,
+      "slamRadius": 3.2,
+      "damage": 24,
+      "telegraphMs": 850,
+      "attackCooldownMs": 2200,
+      "relicDropChance": 1.0,
+      "xp": 40
+    }
+  },
+  "relics": {
+    "sunstone_shard": {
+      "id": "sunstone_shard",
+      "name": "Sunstone Shard",
+      "tide": "sunbloom",
+      "value": 1
+    }
+  }
+}
