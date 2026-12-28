@@ -14,10 +14,19 @@ import {
   createSkyClouds,
   createPixelTexture,
   getPixelTexture,
+  getPixelNormalMap,
+  getPixelRoughnessMap,
+  getPixelMaterialProfile,
+  getWaterShimmerTexture,
   getLightingPreset,
   countTriangles,
   countDrawCalls,
   createContactShadow,
+  HERO_ANIM_SPRITES,
+  HERO_ANIM_FRAME_COUNT,
+  HERO_ANIM_FPS,
+  heroAnimFrameIndex,
+  applyHeroAnimStrip,
   SKIFF_DOCK_POSITION,
   RETURN_BEACON_POSITION,
 } from '../index';
@@ -776,4 +785,229 @@ describe('milestone 2: vfx hookups', () => {
     }
     expect(found).toBeGreaterThanOrEqual(4);
   });
+});
+
+describe("AAA HD-2D visual polish pass (PBR maps, baked AO, SSS rim & water shimmer)", () => {
+  it("generates pixel-aligned NearestFilter normalMap and roughnessMap for every named pixel texture", () => {
+    for (const name of PIXEL_TEXTURE_NAMES) {
+      const albedo = getPixelTexture(name);
+      const normal = getPixelNormalMap(name);
+      const rough = getPixelRoughnessMap(name);
+      expect(albedo.userData.pixelTextureName).toBe(name);
+
+      const aImg = albedo.image as { width: number; height: number };
+      const nImg = normal.image as { width: number; height: number };
+      const rImg = rough.image as { width: number; height: number };
+
+      expect(nImg.width).toBe(aImg.width);
+      expect(nImg.height).toBe(aImg.height);
+      expect(rImg.width).toBe(aImg.width);
+      expect(rImg.height).toBe(aImg.height);
+
+      for (const tex of [normal, rough]) {
+        expect(tex.magFilter).toBe(THREE.NearestFilter);
+        expect(tex.minFilter).toBe(THREE.NearestFilter);
+        expect(tex.generateMipmaps).toBe(false);
+        expect(tex.colorSpace).toBe(THREE.NoColorSpace);
+      }
+    }
+  });
+
+  it("keeps grass and wood matte while forge metal, wet rock, sun-crystals and water catch HDRI highlights", () => {
+    const grass = getPixelMaterialProfile("haven_grass");
+    const timber = getPixelMaterialProfile("timber");
+    const metal = getPixelMaterialProfile("forge_metal");
+    const wetRock = getPixelMaterialProfile("haven_cliff");
+    const crystal = getPixelMaterialProfile("amber_crystal");
+    const water = getPixelMaterialProfile("waterfall");
+
+    expect(grass.roughness).toBeGreaterThanOrEqual(0.88);
+    expect(grass.metalness).toBe(0);
+    expect(timber.roughness).toBeGreaterThanOrEqual(0.85);
+    expect(timber.metalness).toBe(0);
+
+    expect(metal.metalness).toBeGreaterThanOrEqual(0.75);
+    expect(metal.roughness).toBeLessThanOrEqual(0.45);
+    expect(metal.envMapIntensity).toBeGreaterThan(1.0);
+    expect(wetRock.roughness).toBeLessThan(grass.roughness);
+    expect(crystal.roughness).toBeLessThanOrEqual(0.3);
+    expect(crystal.envMapIntensity).toBeGreaterThan(1.0);
+    expect(water.roughness).toBeLessThanOrEqual(0.25);
+    expect(water.envMapIntensity).toBeGreaterThan(1.0);
+  });
+
+  it("bakes vertex AO into world meshes and attaches PBR normal/roughness maps", () => {
+    const haven = createSkyHavenIsland(18);
+    const sun = createSunbloomIsland(22);
+    let pbrWithMaps = 0;
+    let aoMeshes = 0;
+    for (const root of [haven.group, sun.group]) {
+      root.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!(m as unknown as { isMesh?: boolean }).isMesh) return;
+        const mat = m.material as THREE.MeshStandardMaterial;
+        if (mat?.isMeshStandardMaterial && mat.normalMap && mat.roughnessMap) pbrWithMaps++;
+        const col = m.geometry?.getAttribute("color");
+        if (col && col.count > 0) {
+          let minC = 1;
+          let maxC = 0;
+          for (let i = 0; i < col.count; i++) {
+            const v = col.getX(i);
+            if (v < minC) minC = v;
+            if (v > maxC) maxC = v;
+          }
+          if (maxC - minC > 0.05) aoMeshes++;
+        }
+      });
+    }
+    expect(pbrWithMaps).toBeGreaterThan(15);
+    expect(aoMeshes).toBeGreaterThan(15);
+  });
+
+  it("adds faked SSS rim glow on tree canopies & boss weakpoints plus animated water shimmer", () => {
+    const shimmerTex = getWaterShimmerTexture();
+    expect(shimmerTex.magFilter).toBe(THREE.NearestFilter);
+    expect(shimmerTex.generateMipmaps).toBe(false);
+
+    const haven = createSkyHavenIsland(18);
+    const shimmer = haven.group.getObjectByName("waterfall_shimmer") as THREE.Mesh;
+    const pool = haven.group.getObjectByName("waterfall_crest_pool") as THREE.Mesh;
+    expect(shimmer).toBeDefined();
+    expect(pool).toBeDefined();
+    const sTex = (shimmer.material as THREE.MeshBasicMaterial).map!;
+    haven.animate(0);
+    const y0 = sTex.offset.y;
+    haven.animate(0.5);
+    expect(sTex.offset.y).not.toBeCloseTo(y0, 4);
+
+    // Boss Phase 2 crystal weakpoint SSS rim glow
+    const boss = createBossModel("sunstone_colossus");
+    const leftRim = boss.group.getObjectByName("weakpoint_left_sss_rim") as THREE.Mesh;
+    const chestRim = boss.group.getObjectByName("weakpoint_chest_sss_rim") as THREE.Mesh;
+    expect(leftRim).toBeDefined();
+    expect(chestRim).toBeDefined();
+    expect(leftRim.visible).toBe(false);
+    boss.setPhase(2);
+    expect(leftRim.visible).toBe(true);
+    expect(chestRim.visible).toBe(true);
+    boss.setWeakpoints(false, true);
+    expect(leftRim.visible).toBe(false);
+    expect(chestRim.visible).toBe(true);
+    boss.animate(1.0, "idle");
+    boss.dispose?.();
+  });
+});
+
+describe('Voidless 16-frame animated hero strips', () => {
+  const stripTex = () => new THREE.DataTexture(new Uint8Array(16 * 16 * 4).fill(255), 16, 16, THREE.RGBAFormat);
+  const spriteOf = (g: THREE.Group, id: string) => g.getObjectByName(id + '_sprite') as THREE.Mesh;
+
+  it('declares the 4 hero strip URLs, 16 frames and feet padding', () => {
+    expect(HERO_ANIM_FRAME_COUNT).toBe(16);
+    for (const id of HERO_CLASS_IDS) {
+      const cfg = HERO_ANIM_SPRITES[id];
+      expect(cfg.url).toBe(`/sprites/hero_${id}_anim.png`);
+      expect(cfg.frames).toBe(16);
+      expect(cfg.frameWidth).toBe(cfg.frameHeight);
+      const hero = createHeroModel(id);
+      // Node/Vitest: procedural HD-2D fallback stays active
+      expect(hero.group.userData.spriteSource).toBe('procedural');
+      expect(hero.group.userData.animStripUrl).toBe(cfg.url);
+    }
+    expect(HERO_ANIM_SPRITES.sky_knight.frameWidth).toBe(133);
+    expect(HERO_ANIM_SPRITES.gale_tamer.frameWidth).toBe(131);
+    expect(HERO_ANIM_SPRITES.runesmith.frameWidth).toBe(133);
+    expect(HERO_ANIM_SPRITES.tide_weaver.frameWidth).toBe(132);
+  });
+
+  for (const id of HERO_CLASS_IDS) {
+    it(`${id} steps the strip horizontally, grounds feet at y=0, flips, flashes and fits budget`, () => {
+      const hero = createHeroModel(id);
+      const sprite = spriteOf(hero.group, id);
+      const mat = sprite.material as THREE.MeshLambertMaterial;
+      expect(mat.isMeshLambertMaterial).toBe(true);
+      const tex = stripTex();
+      expect(applyHeroAnimStrip(hero, id, tex)).toBe(true);
+      expect(hero.group.userData.spriteSource).toBe('external_anim');
+      expect(mat.map).toBe(tex);
+      expect((sprite.customDepthMaterial as THREE.MeshDepthMaterial).map).toBe(tex);
+      expect(tex.magFilter).toBe(THREE.NearestFilter);
+      expect(tex.minFilter).toBe(THREE.NearestFilter);
+      expect(tex.generateMipmaps).toBe(false);
+      expect(tex.colorSpace).toBe(THREE.SRGBColorSpace);
+      expect(tex.repeat.x).toBeCloseTo(1 / 16, 6);
+      expect(tex.repeat.y).toBeCloseTo(1, 6);
+
+      // 16-frame stepping at HERO_ANIM_FPS; procedural frame swaps must not unbind the strip
+      const seen = new Set<number>();
+      for (let f = 0; f < 16; f++) {
+        const t = (f + 0.5) / HERO_ANIM_FPS;
+        hero.animate(t, f % 3 === 0, f % 5 === 0);
+        expect(mat.map).toBe(tex);
+        expect(heroAnimFrameIndex(t)).toBe(f);
+        expect(tex.offset.x).toBeCloseTo(f / 16, 6);
+        expect(tex.offset.y).toBeCloseTo(0, 6);
+        expect(hero.group.userData.animFrame).toBe(f);
+        seen.add(f);
+      }
+      expect(seen.size).toBe(16);
+      hero.animate(16 / HERO_ANIM_FPS + 0.01, false, false);
+      expect(tex.offset.x).toBeCloseTo(0, 6);
+
+      // Grounding: lowest foot pixel sits at y = 0 at rest
+      hero.animate(3, false, false);
+      hero.animate(3.001, false, false);
+      hero.group.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(sprite);
+      const quadH = box.max.y - box.min.y;
+      const cfg = HERO_ANIM_SPRITES[id];
+      const feetY = box.min.y + (cfg.bottomPadPx / cfg.frameHeight) * quadH;
+      expect(feetY).toBeCloseTo(0, 4);
+      expect(hero.group.getObjectByName('contact_shadow')).toBeDefined();
+
+      // Movement adds an upward stride bob (never sinks below ground); attack lunges forward
+      let maxBob = 0;
+      for (let t = 3.1; t < 4; t += 1 / 60) {
+        hero.animate(t, true, false);
+        hero.group.updateMatrixWorld(true);
+        const b = new THREE.Box3().setFromObject(sprite);
+        const fy = b.min.y + (cfg.bottomPadPx / cfg.frameHeight) * (b.max.y - b.min.y);
+        expect(fy).toBeGreaterThanOrEqual(-0.03);
+        maxBob = Math.max(maxBob, fy);
+      }
+      expect(maxBob).toBeGreaterThan(0.005);
+      for (let t = 4; t < 4.5; t += 1 / 60) hero.animate(t, false, true);
+      expect(sprite.position.z).toBeGreaterThan(0.005);
+
+      // Horizontal auto-flip from facing vs camera (client rotates the group by p.facing)
+      const cam = new THREE.PerspectiveCamera();
+      cam.position.set(0, 10, 10);
+      cam.lookAt(0, 0, 0);
+      cam.updateMatrixWorld(true);
+      const pivot = hero.group.getObjectByName('sprite_pivot')!;
+      hero.group.rotation.y = Math.PI / 2;
+      hero.group.updateMatrixWorld(true);
+      sprite.onBeforeRender(null as never, null as never, cam, sprite.geometry, mat, null as never);
+      const flipA = pivot.scale.x;
+      hero.group.rotation.y = -Math.PI / 2;
+      hero.group.updateMatrixWorld(true);
+      sprite.onBeforeRender(null as never, null as never, cam, sprite.geometry, mat, null as never);
+      const flipB = pivot.scale.x;
+      expect(Math.abs(flipA)).toBe(1);
+      expect(flipA).toBe(-flipB);
+
+      // flashHit still brightens the MeshLambertMaterial and recovers
+      hero.animate(5, false, false);
+      hero.flashHit();
+      expect(mat.isMeshLambertMaterial).toBe(true);
+      expect(mat.emissive.r).toBeGreaterThan(0.5);
+      expect(mat.color.r).toBeGreaterThan(1.01);
+      hero.animate(5.2, false, false);
+      expect(mat.emissive.r).toBeCloseTo(0, 5);
+      expect(mat.map).toBe(tex);
+
+      expect(countTriangles(hero.group)).toBeLessThan(1500);
+      expect(() => hero.dispose?.()).not.toThrow();
+    });
+  }
 });

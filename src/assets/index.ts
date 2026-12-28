@@ -4,6 +4,7 @@ export {
   VoxelGrid,
   createVoxelGrid,
   createVoxelMaterial,
+  bakeVerticalAO,
   createEmissiveVoxelMaterial,
   buildVoxelGeometry,
   hexToLinear,

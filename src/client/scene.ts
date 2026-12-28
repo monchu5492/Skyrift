@@ -43,15 +43,24 @@ import {
 import {
   createBloomComposer,
   createCanyonMist,
+  createProceduralEnvironment,
   createSkyDome,
   createSunbeams,
   getAtmospherePreset,
+  type ProceduralEnvironmentHandle,
   type AnimatedAtmosphereHandle,
   type BloomComposerHandle,
   type SkyDomeHandle,
 } from './atmosphere.js';
 import { captureClientError } from './sentry.js';
 import { readBossView, readTelegraphs, type BossView } from './progression.js';
+import {
+  HitStopController,
+  createAmbientParticles,
+  createSlashArcPool,
+  type AmbientParticleHandle,
+  type SlashArcPool,
+} from './particles.js';
 
 interface HeroEntry {
   classId: ClassId;
@@ -128,6 +137,12 @@ export class SkyriftScene {
   private readonly sunbeams: AnimatedAtmosphereHandle;
   private readonly canyonMist: AnimatedAtmosphereHandle;
   private bloom: BloomComposerHandle | null = null;
+  private envHandle: ProceduralEnvironmentHandle | null = null;
+  private ambientParticles: AmbientParticleHandle | null = null;
+  private particleTide: 'haven' | 'sunbloom' | null = null;
+  private slashPool: SlashArcPool | null = null;
+  private readonly hitStop = new HitStopController(35, 120);
+  private visualTimeMs = 0;
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -230,6 +245,47 @@ export class SkyriftScene {
     }
   }
 
+
+  private applyEnvironment(tide: 'haven' | 'sunbloom', intensity: number): void {
+    if (this.envHandle) {
+      if (this.scene.environment === this.envHandle.target.texture) this.scene.environment = null;
+      this.envHandle.dispose();
+      this.envHandle = null;
+    }
+    const env = createProceduralEnvironment(this.renderer, tide);
+    if (!env) return;
+    this.envHandle = env;
+    this.scene.environment = env.target.texture;
+    this.scene.environmentIntensity = intensity;
+  }
+
+  private ensureAmbientParticles(tide: 'haven' | 'sunbloom'): void {
+    if (this.particleTide === tide && this.ambientParticles) return;
+    if (this.ambientParticles) {
+      this.scene.remove(this.ambientParticles.group);
+      this.ambientParticles.dispose();
+      this.ambientParticles = null;
+    }
+    this.ambientParticles = createAmbientParticles(tide);
+    this.particleTide = tide;
+    this.scene.add(this.ambientParticles.group);
+    if (!this.slashPool) {
+      this.slashPool = createSlashArcPool(8);
+      this.scene.add(this.slashPool.group);
+    }
+  }
+
+  private triggerHitStop(): void {
+    this.hitStop.trigger();
+  }
+
+  private playSlashForHero(heroId: string): void {
+    const hero = this.heroes.get(heroId);
+    if (!hero || !this.slashPool) return;
+    const g = hero.handle.group;
+    this.slashPool.play(g.position.x, g.position.z, g.rotation.y, hero.classId, this.visualTimeMs * 0.001);
+  }
+
   setZone(zoneId: ZoneId, radius: number): void {
     if (this.activeZoneId === zoneId && this.islandHandle && this.activeIslandRadius === radius) return;
     this.activeZoneId = zoneId;
@@ -297,6 +353,10 @@ export class SkyriftScene {
     this.ambient.intensity = preset.ambientIntensity;
 
     const atmosphere = getAtmospherePreset(tide);
+    this.renderer.toneMappingExposure = atmosphere.exposure;
+    this.bloom?.setGrade(atmosphere.grade);
+    this.applyEnvironment(tide, atmosphere.envIntensity);
+    this.ensureAmbientParticles(tide);
     // Safe fallback behind the sky dome, matching the mid-sky.
     this.scene.background = new THREE.Color(atmosphere.midSky);
     // fogNear from the lighting preset; fogFar extended so 42–85u vistas stay visible.
@@ -318,7 +378,8 @@ export class SkyriftScene {
     localPlayerId: string | null;
     lockedEnemyId: string | null;
   }): void {
-    const timeSec = params.nowMs * 0.001;
+    const animMs = this.hitStop.isFrozen() && this.visualTimeMs > 0 ? this.visualTimeMs : params.nowMs;
+    const timeSec = animMs * 0.001;
     this.setZone(params.zoneId, params.zoneRadius);
 
     // Sync heroes
@@ -529,6 +590,12 @@ export class SkyriftScene {
         if (attacker) attacker.attackUntilMs = nowMs + 220;
         this.spawnBurst(ev.x, 0.9, ev.z, VFX_PALETTE.hitFlash, 0.55, 180, nowMs);
         this.playVfxBurst('hit_spark', ev.x, 1.1, ev.z);
+        if (this.heroes.has(ev.sourceId)) {
+          this.triggerHitStop();
+          this.playSlashForHero(ev.sourceId);
+        } else if (ev.targetKind === 'boss' || ev.targetKind === 'weakpoint') {
+          this.triggerHitStop();
+        }
         break;
       }
       case 'dash': {
@@ -550,6 +617,10 @@ export class SkyriftScene {
       case 'skill': {
         const hero = this.heroes.get(ev.playerId);
         if (hero) hero.attackUntilMs = nowMs + 280;
+        if (hero && (hero.classId === 'sky_knight' || hero.classId === 'runesmith')) {
+          this.playSlashForHero(ev.playerId);
+          this.triggerHitStop();
+        }
 
         if (ev.chainPoints && ev.chainPoints.length >= 2) {
           const isSynergy = ev.synergy === 'pylon_rift_chain';
@@ -571,6 +642,7 @@ export class SkyriftScene {
         break;
       }
       case 'enemy_ko': {
+        this.triggerHitStop();
         this.playVfxBurst('death_dissolve', ev.x, 0.8, ev.z);
         if (ev.reason === 'cliff_knockback') {
           this.spawnBurst(ev.x, 0.5, ev.z, VFX_PALETTE.sunstoneCore, 1.6, 520, nowMs);
@@ -585,6 +657,7 @@ export class SkyriftScene {
         } else if (extra.type === 'boss_defeated' || extra.type === 'weakpoint_shattered') {
           this.playVfxBurst(extra.type === 'boss_defeated' ? 'death_dissolve' : 'solar_burst', extra.x ?? 0, 1.2, extra.z ?? 0);
           if (extra.type === 'weakpoint_shattered') this.bossModel?.flashHit();
+          this.triggerHitStop();
         }
         break;
       }
@@ -592,9 +665,11 @@ export class SkyriftScene {
   }
 
   render(nowMs: number): void {
-    const timeSec = nowMs * 0.001;
-    const dt = this.lastRenderMs === null ? 0 : Math.min(0.1, Math.max(0, (nowMs - this.lastRenderMs) / 1000));
+    const realDt = this.lastRenderMs === null ? 0 : Math.min(0.1, Math.max(0, (nowMs - this.lastRenderMs) / 1000));
     this.lastRenderMs = nowMs;
+    const dt = this.hitStop.update(realDt);
+    if (!this.hitStop.isFrozen()) this.visualTimeMs = nowMs;
+    const timeSec = (this.visualTimeMs || nowMs) * 0.001;
     this.bossModel?.updateFlash?.(dt);
     this.bossModel?.animate(timeSec, this.bossAnimState, this.bossAnimOpts);
     for (const slam of this.slamTelegraphs) slam.update(slam.group.userData.progress ?? 0, timeSec);
@@ -606,6 +681,8 @@ export class SkyriftScene {
     this.cloudsHandle?.animate(timeSec);
     this.sunbeams.animate(timeSec);
     this.canyonMist.animate(timeSec);
+    this.ambientParticles?.update(dt, timeSec);
+    this.slashPool?.update(dt, timeSec);
     this.skyDome.followCamera(this.camera);
 
     // Step & prune timed VFX
@@ -623,7 +700,7 @@ export class SkyriftScene {
 
     // Apply brief camera shake for big synergy/cliff-KO moments
     if (this.screenShakeMs > 0) {
-      this.screenShakeMs = Math.max(0, this.screenShakeMs - 16);
+      this.screenShakeMs = Math.max(0, this.screenShakeMs - dt * 1000);
       const mag = this.screenShakeIntensity * (this.screenShakeMs / 260);
       this.camera.position.x += (Math.random() - 0.5) * mag;
       this.camera.position.y += (Math.random() - 0.5) * mag * 0.6;
@@ -821,6 +898,21 @@ export class SkyriftScene {
     this.canyonMist.dispose();
     this.bloom?.dispose();
     this.bloom = null;
+    if (this.envHandle) {
+      this.scene.environment = null;
+      this.envHandle.dispose();
+      this.envHandle = null;
+    }
+    if (this.ambientParticles) {
+      this.scene.remove(this.ambientParticles.group);
+      this.ambientParticles.dispose();
+      this.ambientParticles = null;
+    }
+    if (this.slashPool) {
+      this.scene.remove(this.slashPool.group);
+      this.slashPool.dispose();
+      this.slashPool = null;
+    }
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }

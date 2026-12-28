@@ -73,17 +73,16 @@ function clonePlayer(p: PlayerRecord): PlayerRecord {
   };
 }
 
-function parseStations(raw: unknown): HubStationsState {
-  const base: HubStationsState = { forge: 1, skiff_dock: 1, alchemy_spire: 1 };
-  if (!raw || typeof raw !== 'object') return base;
-  const obj = raw as Record<string, unknown>;
-  for (const key of ['forge', 'skiff_dock', 'alchemy_spire'] as const) {
-    const val = obj[key];
-    if (typeof val === 'number' && Number.isFinite(val) && val >= 1) {
-      base[key] = Math.floor(val);
-    }
-  }
-  return base;
+function clampStationLevel(raw: unknown): number {
+  const n = typeof raw === 'number' ? raw : Number(raw);
+  if (!Number.isFinite(n)) return 1;
+  return Math.max(1, Math.min(3, Math.floor(n)));
+}
+
+function clampDeepDriftRing(raw: unknown): number {
+  const n = typeof raw === 'number' ? raw : Number(raw);
+  if (!Number.isFinite(n)) return 1;
+  return Math.max(1, Math.min(4, Math.floor(n)));
 }
 
 function parseStringArray(raw: unknown): string[] {
@@ -160,19 +159,20 @@ export function createMemoryStore(): SkyriftStore {
 function createPostgresStore(pool: Pool): SkyriftStore {
   const rowToWorld = (row: Record<string, unknown>): WorldRecord => ({
     roomCode: String(row.room_code),
-    stations: parseStations(row.stations),
+    stations: {
+      forge: clampStationLevel(row.forge_level),
+      skiff_dock: clampStationLevel(row.skiff_dock_level),
+      alchemy_spire: clampStationLevel(row.alchemy_spire_level),
+    },
     unlockedTrophies: parseStringArray(row.unlocked_trophies),
-    bestDeepDriftRing:
-      typeof row.best_deep_drift_ring === 'number' && Number.isFinite(row.best_deep_drift_ring)
-        ? Math.max(0, Math.floor(row.best_deep_drift_ring))
-        : 0,
+    bestDeepDriftRing: clampDeepDriftRing(row.best_deep_drift_ring),
   });
 
   const rowToPlayer = (row: Record<string, unknown>): PlayerRecord => ({
     roomCode: String(row.room_code),
-    playerKey: String(row.player_key),
+    playerKey: String(row.player_id),
     name: typeof row.name === 'string' && row.name.length > 0 ? row.name : 'Skyfarer',
-    classId: isClassId(row.class_id) ? row.class_id : 'sky_knight',
+    classId: isClassId(row.selected_class) ? row.selected_class : 'sky_knight',
     bankedMaterials: normalizeMaterials(
       row.banked_materials && typeof row.banked_materials === 'object'
         ? (row.banked_materials as Record<string, number>)
@@ -192,14 +192,12 @@ function createPostgresStore(pool: Pool): SkyriftStore {
 
     async ensureWorld(roomCode: string): Promise<WorldRecord> {
       await pool.query(
-        `INSERT INTO skyrift_worlds (room_code, stations, unlocked_trophies, best_deep_drift_ring)
-         VALUES ($1, $2::jsonb, $3::jsonb, 0)
+        `INSERT INTO skyrift_worlds (
+           room_code, forge_level, skiff_dock_level, alchemy_spire_level, unlocked_trophies, best_deep_drift_ring
+         )
+         VALUES ($1, 1, 1, 1, $2::jsonb, 1)
          ON CONFLICT (room_code) DO NOTHING`,
-        [
-          roomCode,
-          JSON.stringify({ forge: 1, skiff_dock: 1, alchemy_spire: 1 }),
-          JSON.stringify([]),
-        ],
+        [roomCode, JSON.stringify([])],
       );
       const loaded = await this.loadWorld(roomCode);
       return loaded ?? defaultWorldRecord(roomCode);
@@ -207,7 +205,7 @@ function createPostgresStore(pool: Pool): SkyriftStore {
 
     async loadWorld(roomCode: string): Promise<WorldRecord | null> {
       const res = await pool.query(
-        `SELECT room_code, stations, unlocked_trophies, best_deep_drift_ring
+        `SELECT room_code, forge_level, skiff_dock_level, alchemy_spire_level, unlocked_trophies, best_deep_drift_ring
          FROM skyrift_worlds
          WHERE room_code = $1`,
         [roomCode],
@@ -218,27 +216,33 @@ function createPostgresStore(pool: Pool): SkyriftStore {
 
     async saveWorld(world: WorldRecord): Promise<void> {
       await pool.query(
-        `INSERT INTO skyrift_worlds (room_code, stations, unlocked_trophies, best_deep_drift_ring, updated_at)
-         VALUES ($1, $2::jsonb, $3::jsonb, $4, NOW())
+        `INSERT INTO skyrift_worlds (
+           room_code, forge_level, skiff_dock_level, alchemy_spire_level, unlocked_trophies, best_deep_drift_ring, updated_at
+         )
+         VALUES ($1, $2, $3, $4, $5::jsonb, $6, NOW())
          ON CONFLICT (room_code) DO UPDATE SET
-           stations = EXCLUDED.stations,
+           forge_level = EXCLUDED.forge_level,
+           skiff_dock_level = EXCLUDED.skiff_dock_level,
+           alchemy_spire_level = EXCLUDED.alchemy_spire_level,
            unlocked_trophies = EXCLUDED.unlocked_trophies,
            best_deep_drift_ring = EXCLUDED.best_deep_drift_ring,
            updated_at = NOW()`,
         [
           world.roomCode,
-          JSON.stringify(world.stations),
+          clampStationLevel(world.stations.forge),
+          clampStationLevel(world.stations.skiff_dock),
+          clampStationLevel(world.stations.alchemy_spire),
           JSON.stringify(world.unlockedTrophies),
-          world.bestDeepDriftRing,
+          clampDeepDriftRing(world.bestDeepDriftRing),
         ],
       );
     },
 
     async loadPlayer(roomCode: string, playerKey: string): Promise<PlayerRecord | null> {
       const res = await pool.query(
-        `SELECT room_code, player_key, name, class_id, banked_materials, crafted_items, equipped_gear, xp, level
+        `SELECT room_code, player_id, name, selected_class, banked_materials, crafted_items, equipped_gear
          FROM skyrift_players
-         WHERE room_code = $1 AND player_key = $2`,
+         WHERE room_code = $1 AND player_id = $2`,
         [roomCode, playerKey],
       );
       if (res.rows.length === 0) return null;
@@ -247,7 +251,7 @@ function createPostgresStore(pool: Pool): SkyriftStore {
 
     async loadPlayers(roomCode: string): Promise<PlayerRecord[]> {
       const res = await pool.query(
-        `SELECT room_code, player_key, name, class_id, banked_materials, crafted_items, equipped_gear, xp, level
+        `SELECT room_code, player_id, name, selected_class, banked_materials, crafted_items, equipped_gear
          FROM skyrift_players
          WHERE room_code = $1`,
         [roomCode],
@@ -257,30 +261,29 @@ function createPostgresStore(pool: Pool): SkyriftStore {
 
     async savePlayer(player: PlayerRecord): Promise<void> {
       await this.ensureWorld(player.roomCode);
+      const safePlayerId = (player.playerKey.trim() || 'player').slice(0, 64);
+      const safeName = (player.name.trim() || 'Skyfarer').slice(0, 24);
+      const safeClass = isClassId(player.classId) ? player.classId : 'sky_knight';
       await pool.query(
         `INSERT INTO skyrift_players (
-           room_code, player_key, name, class_id, banked_materials, crafted_items, equipped_gear, xp, level, updated_at
+           room_code, player_id, name, selected_class, banked_materials, crafted_items, equipped_gear, updated_at
          )
-         VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb, $8, $9, NOW())
-         ON CONFLICT (room_code, player_key) DO UPDATE SET
+         VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb, NOW())
+         ON CONFLICT (room_code, player_id) DO UPDATE SET
            name = EXCLUDED.name,
-           class_id = EXCLUDED.class_id,
+           selected_class = EXCLUDED.selected_class,
            banked_materials = EXCLUDED.banked_materials,
            crafted_items = EXCLUDED.crafted_items,
            equipped_gear = EXCLUDED.equipped_gear,
-           xp = EXCLUDED.xp,
-           level = EXCLUDED.level,
            updated_at = NOW()`,
         [
           player.roomCode,
-          player.playerKey,
-          player.name,
-          player.classId,
+          safePlayerId,
+          safeName,
+          safeClass,
           JSON.stringify(player.bankedMaterials),
           JSON.stringify(player.craftedItems),
           JSON.stringify(player.equippedGear),
-          player.xp,
-          player.level,
         ],
       );
     },

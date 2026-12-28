@@ -2,11 +2,21 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { getLightingPreset } from '../assets/index.js';
 import { captureClientError } from './sentry.js';
 
 export type AtmosphereTide = 'haven' | 'sunbloom';
+export type SkyTideKey = 'haven' | 'sunbloom' | 'stormfront' | 'ash_drift' | 'starfall';
+
+export interface ColorGradeConfig {
+  lift: [number, number, number];
+  gain: [number, number, number];
+  saturation: number;
+  contrast: number;
+  vignetteStrength: number;
+}
 
 export interface BloomConfig {
   threshold: number;
@@ -30,6 +40,83 @@ export interface AtmospherePreset {
   fogNear: number;
   fogFar: number;
   bloom: BloomConfig;
+  exposure: number;
+  envIntensity: number;
+  grade: ColorGradeConfig;
+}
+
+
+const GRADES: Record<SkyTideKey, { exposure: number; envIntensity: number; grade: ColorGradeConfig }> = {
+  haven: {
+    exposure: 1.10,
+    envIntensity: 0.70,
+    grade: {
+      lift: [-0.012, -0.006, 0.028],
+      gain: [1.04, 1.01, 0.94],
+      saturation: 1.08,
+      contrast: 1.04,
+      vignetteStrength: 0.16,
+    },
+  },
+  sunbloom: {
+    exposure: 1.14,
+    envIntensity: 0.78,
+    grade: {
+      lift: [-0.016, -0.008, 0.032],
+      gain: [1.06, 1.02, 0.90],
+      saturation: 1.12,
+      contrast: 1.07,
+      vignetteStrength: 0.20,
+    },
+  },
+  stormfront: {
+    exposure: 1.02,
+    envIntensity: 0.62,
+    grade: {
+      lift: [-0.02, -0.01, 0.04],
+      gain: [0.96, 0.99, 1.06],
+      saturation: 1.04,
+      contrast: 1.08,
+      vignetteStrength: 0.22,
+    },
+  },
+  ash_drift: {
+    exposure: 1.06,
+    envIntensity: 0.66,
+    grade: {
+      lift: [0.01, -0.004, 0.012],
+      gain: [1.05, 0.98, 0.90],
+      saturation: 1.02,
+      contrast: 1.06,
+      vignetteStrength: 0.20,
+    },
+  },
+  starfall: {
+    exposure: 1.04,
+    envIntensity: 0.68,
+    grade: {
+      lift: [-0.01, -0.012, 0.045],
+      gain: [0.98, 0.97, 1.08],
+      saturation: 1.10,
+      contrast: 1.05,
+      vignetteStrength: 0.18,
+    },
+  },
+};
+
+export function getColorGradePreset(tide: SkyTideKey): { exposure: number; envIntensity: number; grade: ColorGradeConfig } {
+  const src = GRADES[tide];
+  return {
+    exposure: src.exposure,
+    envIntensity: src.envIntensity,
+    grade: {
+      lift: [...src.grade.lift],
+      gain: [...src.grade.gain],
+      saturation: src.grade.saturation,
+      contrast: src.grade.contrast,
+      vignetteStrength: src.grade.vignetteStrength,
+    },
+  };
 }
 
 const BLOOM: BloomConfig = {
@@ -77,6 +164,7 @@ export function getAtmospherePreset(tide: AtmosphereTide): AtmospherePreset {
       fogNear: lighting.fogNear,
       fogFar: 168,
       bloom: { ...BLOOM },
+      ...getColorGradePreset('haven'),
     };
   }
 
@@ -96,6 +184,7 @@ export function getAtmospherePreset(tide: AtmosphereTide): AtmospherePreset {
     fogNear: lighting.fogNear,
     fogFar: 176,
     bloom: { ...BLOOM },
+    ...getColorGradePreset('sunbloom'),
   };
 }
 
@@ -384,6 +473,7 @@ export function createCanyonMist(tide: AtmosphereTide = 'haven'): AnimatedAtmosp
 export interface BloomComposerHandle {
   render(): void;
   setSize(width: number, height: number, pixelRatio: number): void;
+  setGrade(grade: ColorGradeConfig): void;
   dispose(): void;
   readonly failed: boolean;
 }
@@ -420,6 +510,10 @@ export function createBloomComposer(
     const outputPass = new OutputPass();
     composer.addPass(outputPass);
 
+    // Grade in display space after tone mapping + sRGB, so there is no double gamma.
+    const gradePass = createColorGradePass(getColorGradePreset('haven').grade);
+    composer.addPass(gradePass.pass);
+
     let failed = false;
     return {
       get failed() {
@@ -438,6 +532,9 @@ export function createBloomComposer(
           renderer.render(scene, camera);
         }
       },
+      setGrade(grade) {
+        gradePass.setGrade(grade);
+      },
       setSize(w, h, pr) {
         if (failed) return;
         try {
@@ -453,6 +550,7 @@ export function createBloomComposer(
         try {
           bloomPass.dispose();
           outputPass.dispose();
+          gradePass.dispose();
           composer.dispose();
         } catch {
           // Teardown must never throw.
@@ -461,6 +559,152 @@ export function createBloomComposer(
     };
   } catch (err) {
     captureClientError(err, { phase: 'bloom_init' });
+    return null;
+  }
+}
+
+const GRADE_SHADER = {
+  uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null },
+    uLift: { value: new THREE.Vector3() },
+    uGain: { value: new THREE.Vector3(1, 1, 1) },
+    uSaturation: { value: 1 },
+    uContrast: { value: 1 },
+    uVignette: { value: 0.18 },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform vec3 uLift;
+    uniform vec3 uGain;
+    uniform float uSaturation;
+    uniform float uContrast;
+    uniform float uVignette;
+    varying vec2 vUv;
+    void main() {
+      vec4 texel = texture2D(tDiffuse, vUv);
+      vec3 c = texel.rgb;
+      c = c * uGain + uLift * (1.0 - c);
+      float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      c = mix(vec3(luma), c, uSaturation);
+      c = (c - 0.5) * uContrast + 0.5;
+      vec2 q = vUv * (1.0 - vUv);
+      float vig = pow(clamp(q.x * q.y * 16.0, 0.0, 1.0), 0.65);
+      c *= mix(1.0 - uVignette, 1.0, vig);
+      gl_FragColor = vec4(clamp(c, 0.0, 1.0), texel.a);
+    }
+  `,
+};
+
+export interface ColorGradePassHandle {
+  pass: ShaderPass;
+  setGrade(grade: ColorGradeConfig): void;
+  dispose(): void;
+}
+
+export function createColorGradePass(grade: ColorGradeConfig): ColorGradePassHandle {
+  const pass = new ShaderPass(GRADE_SHADER);
+  const handle: ColorGradePassHandle = {
+    pass,
+    setGrade(next) {
+      pass.uniforms.uLift.value.set(next.lift[0], next.lift[1], next.lift[2]);
+      pass.uniforms.uGain.value.set(next.gain[0], next.gain[1], next.gain[2]);
+      pass.uniforms.uSaturation.value = next.saturation;
+      pass.uniforms.uContrast.value = next.contrast;
+      pass.uniforms.uVignette.value = next.vignetteStrength;
+    },
+    dispose() {
+      pass.dispose();
+    },
+  };
+  handle.setGrade(grade);
+  return handle;
+}
+
+export interface ProceduralEnvironmentHandle {
+  target: THREE.WebGLRenderTarget;
+  dispose(): void;
+}
+
+/**
+ * Lightweight PMREM from a tiny procedural sky. Returns null if WebGL/PMREM fails.
+ */
+export function createProceduralEnvironment(
+  renderer: THREE.WebGLRenderer,
+  tide: AtmosphereTide,
+): ProceduralEnvironmentHandle | null {
+  let pmrem: THREE.PMREMGenerator | null = null;
+  const envScene = new THREE.Scene();
+  try {
+    const preset = getAtmospherePreset(tide);
+    const geo = new THREE.SphereGeometry(8, 16, 12);
+    const mat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      uniforms: {
+        uHorizon: { value: new THREE.Color(preset.horizon) },
+        uMid: { value: new THREE.Color(preset.midSky) },
+        uZenith: { value: new THREE.Color(preset.zenith) },
+        uSun: { value: new THREE.Color(preset.sunDisc) },
+        uSunDir: { value: new THREE.Vector3(preset.sunDirection.x, preset.sunDirection.y, preset.sunDirection.z) },
+        uGround: { value: new THREE.Color(tide === 'haven' ? 0xc4a06a : 0xd2a24e) },
+      },
+      vertexShader: /* glsl */ `
+        varying vec3 vDir;
+        void main() {
+          vDir = normalize(position);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform vec3 uHorizon;
+        uniform vec3 uMid;
+        uniform vec3 uZenith;
+        uniform vec3 uSun;
+        uniform vec3 uSunDir;
+        uniform vec3 uGround;
+        varying vec3 vDir;
+        void main() {
+          vec3 dir = normalize(vDir);
+          vec3 col = mix(uGround, uHorizon, smoothstep(-0.7, 0.02, dir.y));
+          col = mix(col, uMid, smoothstep(0.0, 0.35, dir.y));
+          col = mix(col, uZenith, smoothstep(0.3, 0.95, dir.y));
+          float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
+          col += uSun * pow(sunDot, 28.0) * 1.4;
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+    envScene.add(new THREE.Mesh(geo, mat));
+    pmrem = new THREE.PMREMGenerator(renderer);
+    const target = pmrem.fromScene(envScene, 0.04);
+    pmrem.dispose();
+    pmrem = null;
+    geo.dispose();
+    mat.dispose();
+    envScene.clear();
+    return {
+      target,
+      dispose() {
+        target.dispose();
+      },
+    };
+  } catch (err) {
+    captureClientError(err, { phase: 'pmrem_environment' });
+    try { pmrem?.dispose(); } catch { /* ignore */ }
+    envScene.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      mesh.geometry?.dispose?.();
+      const material = mesh.material;
+      if (Array.isArray(material)) material.forEach((m) => m.dispose());
+      else material?.dispose?.();
+    });
     return null;
   }
 }

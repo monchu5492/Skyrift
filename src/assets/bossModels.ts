@@ -798,6 +798,50 @@ export function createBossModel(kind: BossKind = 'sunstone_colossus', options: B
   const leftMarker = mkMarker('weakpoint_left_shoulder', lx, ly);
   const chestMarker = mkMarker('weakpoint_chest', rx, ry);
 
+  // Warm backlit SSS rim-glow halos behind the Phase 2 crystal weakpoints (2 tris each)
+  const rimTex = (() => {
+    const N = 16;
+    const data = new Uint8Array(N * N * 4);
+    for (let y = 0; y < N; y++) {
+      for (let x = 0; x < N; x++) {
+        const dx = (x + 0.5 - N / 2) / (N / 2);
+        const dy = (y + 0.5 - N / 2) / (N / 2);
+        const r = Math.hypot(dx, dy);
+        const a = r < 0.35 ? 0.95 : r < 0.65 ? 0.55 : r < 0.95 ? 0.22 : 0;
+        const o = (y * N + x) * 4;
+        data[o] = 255;
+        data[o + 1] = r < 0.45 ? 236 : 178;
+        data[o + 2] = r < 0.45 ? 168 : 58;
+        data[o + 3] = Math.round(a * 255);
+      }
+    }
+    const t = new THREE.DataTexture(data, N, N, THREE.RGBAFormat);
+    applyPixelTextureSettings(t);
+    t.wrapS = THREE.ClampToEdgeWrapping;
+    t.wrapT = THREE.ClampToEdgeWrapping;
+    return t;
+  })();
+  const rimGeo = new THREE.PlaneGeometry(22 * BOSS_PIXEL_WORLD, 22 * BOSS_PIXEL_WORLD);
+  const rimMat = new THREE.MeshBasicMaterial({
+    map: rimTex,
+    color: 0xffc852,
+    transparent: true,
+    opacity: 0.68,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const mkRim = (name: string, x: number, y: number): THREE.Mesh => {
+    const m = new THREE.Mesh(rimGeo, rimMat);
+    m.name = name;
+    m.position.set(x, y, 0.025);
+    m.visible = false;
+    pivot.add(m);
+    return m;
+  };
+  const leftRim = mkRim('weakpoint_left_sss_rim', lx, ly);
+  const chestRim = mkRim('weakpoint_chest_sss_rim', rx, ry);
+
   // Phase 2 aura ring on the ground (cheap, readable from the gameplay camera)
   const auraGeo = new THREE.RingGeometry(1.5, 2.1, 32);
   auraGeo.rotateX(-Math.PI / 2);
@@ -842,6 +886,8 @@ export function createBossModel(kind: BossKind = 'sunstone_colossus', options: B
     const useMarkers = external !== null && phase === 2;
     leftMarker.visible = useMarkers && leftAlive;
     chestMarker.visible = useMarkers && chestAlive;
+    leftRim.visible = phase === 2 && leftAlive;
+    chestRim.visible = phase === 2 && chestAlive;
   };
 
   const tryUpgrade = (): void => {
@@ -928,6 +974,10 @@ export function createBossModel(kind: BossKind = 'sunstone_colossus', options: B
       auraRing.scale.set(k, 1, k);
       auraRing.rotation.y = timeSec * 0.6;
       auraMat.opacity = st === 'staggered' ? 0.25 : 0.45 + Math.sin(timeSec * 5) * 0.12;
+      const rimPulse = 0.94 + Math.sin(timeSec * 5.2) * 0.1;
+      rimMat.opacity = st === 'staggered' ? 0.35 : 0.58 + Math.sin(timeSec * 6.4) * 0.18;
+      leftRim.scale.setScalar(rimPulse);
+      chestRim.scale.setScalar(rimPulse);
     }
     if (opts?.beamAngleRad !== undefined && st === 'beam') {
       group.userData.beamAngleRad = opts.beamAngleRad;
@@ -963,6 +1013,9 @@ export function createBossModel(kind: BossKind = 'sunstone_colossus', options: B
       markerMat.dispose();
       markerTex.colorTex.dispose();
       markerTex.emissiveTex.dispose();
+      rimGeo.dispose();
+      rimMat.dispose();
+      rimTex.dispose();
       auraGeo.dispose();
       auraMat.dispose();
       external?.texture.dispose();

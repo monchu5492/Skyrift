@@ -16,8 +16,13 @@ import {
   getSunbloomMesaTexture,
   getCloudTexture,
   getSandstoneTexture,
+  getAmberCrystalTexture,
+  getPixelNormalMap,
+  getPixelRoughnessMap,
+  getPixelTexturePbrMaps,
+  getWaterShimmerTexture,
 } from './palettes';
-import { createBox, createTexturedBox, createEmissiveBox, type Hex } from './voxelBuilder';
+import { bakeVerticalAO, createBox, createTexturedBox, createEmissiveBox, type Hex } from './voxelBuilder';
 import { mergeStaticMeshes } from './meshMerge';
 import { getWaterfallVfxTexture } from './vfxModels';
 
@@ -36,35 +41,73 @@ import { getWaterfallVfxTexture } from './vfxModels';
  * textures; background silhouettes are deliberately low-poly for mobile 60fps.
  */
 
-const SKIP_ANIMATED: ReadonlySet<string> = new Set(['waterfall_mist', 'sky_rune_glyph', 'airship_propeller', 'vista_airship', 'vista_sky_train', 'canyon_mist', 'canyon_mist_bank']);
+const SKIP_ANIMATED: ReadonlySet<string> = new Set(['waterfall_mist', 'waterfall_sheet', 'waterfall_shimmer', 'waterfall_crest_pool', 'sky_rune_glyph', 'airship_propeller', 'vista_airship', 'vista_sky_train', 'canyon_mist', 'canyon_mist_bank']);
 
 export type AnimFn = (timeSec: number) => void;
 
-const litCache = new Map<string, THREE.MeshLambertMaterial>();
+const litCache = new Map<string, THREE.MeshStandardMaterial>();
 
 function lit(opts: {
   map?: THREE.Texture;
+  normalMap?: THREE.Texture;
+  roughnessMap?: THREE.Texture;
   color?: Hex;
   emissive?: Hex;
   emissiveIntensity?: number;
+  roughness?: number;
+  metalness?: number;
+  envMapIntensity?: number;
+  normalScale?: number;
+  vertexColors?: boolean;
   flatShading?: boolean;
   transparent?: boolean;
   opacity?: number;
   side?: THREE.Side;
   depthWrite?: boolean;
-}): THREE.MeshLambertMaterial {
+}): THREE.MeshStandardMaterial {
+  const pbr = getPixelTexturePbrMaps(opts.map);
+  const normalMap = opts.normalMap ?? pbr?.normalMap ?? null;
+  const roughnessMap = opts.roughnessMap ?? pbr?.roughnessMap ?? null;
+  const roughness = opts.roughness ?? (roughnessMap ? 1.0 : (pbr?.profile.roughness ?? 0.85));
+  const metalness = opts.metalness ?? pbr?.profile.metalness ?? 0.0;
+  const envMapIntensity = opts.envMapIntensity ?? pbr?.profile.envMapIntensity ?? 0.45;
+  const normalScale = opts.normalScale ?? pbr?.profile.normalStrength ?? 0.65;
+  const emissive = opts.emissive ?? pbr?.profile.sssEmissive ?? 0x000000;
+  const emissiveIntensity =
+    opts.emissiveIntensity ?? (opts.emissive !== undefined ? 1 : (pbr?.profile.sssIntensity ?? 0));
+
   const key = [
-    opts.map?.uuid ?? 'none', opts.color ?? 0xffffff, opts.emissive ?? 0, opts.emissiveIntensity ?? 1,
-    opts.flatShading ? 1 : 0, opts.transparent ? 1 : 0, opts.opacity ?? 1, opts.side ?? THREE.FrontSide,
+    opts.map?.uuid ?? "none",
+    normalMap?.uuid ?? "none",
+    roughnessMap?.uuid ?? "none",
+    opts.color ?? 0xffffff,
+    emissive,
+    emissiveIntensity,
+    roughness,
+    metalness,
+    envMapIntensity,
+    normalScale,
+    opts.vertexColors ? 1 : 0,
+    opts.flatShading ? 1 : 0,
+    opts.transparent ? 1 : 0,
+    opts.opacity ?? 1,
+    opts.side ?? THREE.FrontSide,
     opts.depthWrite === false ? 0 : 1,
-  ].join('|');
+  ].join("|");
   const cached = litCache.get(key);
   if (cached) return cached;
-  const created = new THREE.MeshLambertMaterial({
+  const created = new THREE.MeshStandardMaterial({
     map: opts.map ?? null,
+    normalMap,
+    ...(normalMap ? { normalScale: new THREE.Vector2(normalScale, normalScale) } : {}),
+    roughnessMap,
+    roughness,
+    metalness,
+    envMapIntensity,
+    vertexColors: opts.vertexColors ?? false,
     color: new THREE.Color(opts.color ?? 0xffffff),
-    emissive: new THREE.Color(opts.emissive ?? 0x000000),
-    emissiveIntensity: opts.emissiveIntensity ?? 1,
+    emissive: new THREE.Color(emissive),
+    emissiveIntensity,
     flatShading: opts.flatShading ?? false,
     transparent: opts.transparent ?? false,
     opacity: opts.opacity ?? 1,
@@ -90,8 +133,8 @@ function rockColumn(
   texture: THREE.Texture,
   color: Hex = 0xffffff,
 ): THREE.Mesh {
-  const geo = new THREE.CylinderGeometry(rTop, rBottom, height, segments, 1);
-  const mesh = new THREE.Mesh(geo, lit({ map: texture, color, flatShading: true }));
+  const geo = bakeVerticalAO(new THREE.CylinderGeometry(rTop, rBottom, height, segments, 1), 0.72, 0.94);
+  const mesh = new THREE.Mesh(geo, lit({ map: texture, color, flatShading: true, vertexColors: true }));
   return shadow(mesh);
 }
 
@@ -119,7 +162,7 @@ function addTerracedCliffWalls(
     const w = r * (0.26 + (i % 3) * 0.05);
     const depth = 1.6 + (i % 2) * 0.6;
     const h1 = 2.2 + (i % 3) * 0.5;
-    const b1 = createTexturedBox(w, h1, depth, texture, { unitsPerTile: 2.2, color: opts.tint });
+    const b1 = createTexturedBox(w, h1, depth, texture, { unitsPerTile: 2.2, color: opts.tint, aoTop: 0.70, aoBottom: 0.76 });
     b1.position.y = -0.9 - h1 / 2;
     tier.add(b1);
     const moss = createTexturedBox(w * 0.92, 0.22, depth * 0.9, mossTex, { unitsPerTile: 1.6, color: opts.mossTint });
@@ -127,7 +170,7 @@ function addTerracedCliffWalls(
     tier.add(moss);
 
     const h2 = 2.6 + ((i + 1) % 3) * 0.6;
-    const b2 = createTexturedBox(w * 0.74, h2, depth * 0.72, texture, { unitsPerTile: 2.2, color: opts.tint });
+    const b2 = createTexturedBox(w * 0.74, h2, depth * 0.72, texture, { unitsPerTile: 2.2, color: opts.tint, aoTop: 0.72, aoBottom: 0.72 });
     b2.position.set((i % 2 === 0 ? 0.3 : -0.3), -0.9 - h1 - h2 / 2, -depth * 0.18);
     tier.add(b2);
 
@@ -253,7 +296,7 @@ export function createCherryBlossomTree(scale = 1): THREE.Group {
     [0.75, 3.35, 0.8, 1.35, 0.8, 1.25, 0xffffff],
   ];
   for (const [x, y, z, w, h, d, tint] of puffs) {
-    const puff = createTexturedBox(w, h, d, blossom, { unitsPerTile: 1.3, color: tint });
+    const puff = createTexturedBox(w, h, d, blossom, { unitsPerTile: 1.3, color: tint, aoBottom: 0.74, emissive: 0xffa8bc, emissiveIntensity: 0.22 });
     puff.position.set(x, y, z);
     g.add(puff);
   }
@@ -276,7 +319,7 @@ export function createVoxelPineTree(scale = 1): THREE.Group {
     [0.95, 0.85, 3.5, 0xeaf4d8],
   ];
   for (const [w, h, y, tint] of tiers) {
-    const t = createTexturedBox(w, h, w, needles, { unitsPerTile: 1.2, color: tint });
+    const t = createTexturedBox(w, h, w, needles, { unitsPerTile: 1.2, color: tint, aoBottom: 0.72, emissive: 0x8bc448, emissiveIntensity: 0.15 });
     t.position.y = y;
     g.add(t);
   }
@@ -310,12 +353,53 @@ function createWaterfall(
   lip.position.set(0, -0.1, 0.2);
   g.add(lip);
 
-  const sheetMat = lit({ map: tex, color: tint, emissive: tint, emissiveIntensity: 0.18, side: THREE.DoubleSide });
+  const sheetMat = lit({
+    map: tex,
+    normalMap: getPixelNormalMap("waterfall"),
+    roughnessMap: getPixelRoughnessMap("waterfall"),
+    roughness: 0.20,
+    metalness: 0.12,
+    envMapIntensity: 1.45,
+    normalScale: 0.65,
+    color: tint,
+    emissive: tint,
+    emissiveIntensity: 0.26,
+    side: THREE.DoubleSide,
+  });
   const sheet = new THREE.Mesh(new THREE.PlaneGeometry(width, drop), sheetMat);
-  sheet.name = 'waterfall_sheet';
+  sheet.name = "waterfall_sheet";
   sheet.position.set(0, -0.2 - drop / 2, 0.55);
   sheet.receiveShadow = true;
   g.add(sheet);
+
+  // Stylized sky-shimmer specular highlight overlay (2 tris, no planar reflection pass)
+  const shimmerTex = getWaterShimmerTexture().clone();
+  shimmerTex.wrapS = THREE.RepeatWrapping;
+  shimmerTex.wrapT = THREE.RepeatWrapping;
+  shimmerTex.repeat.set(Math.max(1, width / 1.8), Math.max(1, drop / 3.6));
+  shimmerTex.needsUpdate = true;
+  const shimmerMat = new THREE.MeshBasicMaterial({
+    map: shimmerTex,
+    color: new THREE.Color(tint),
+    transparent: true,
+    opacity: 0.72,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const shimmer = new THREE.Mesh(new THREE.PlaneGeometry(width * 0.94, drop), shimmerMat);
+  shimmer.name = "waterfall_shimmer";
+  shimmer.position.set(0, -0.2 - drop / 2, 0.59);
+  g.add(shimmer);
+
+  // Crest water pool at the rim lip catching HDRI sky reflection (2 tris)
+  const poolGeo = new THREE.PlaneGeometry(width, 0.9);
+  poolGeo.rotateX(-Math.PI / 2);
+  const pool = new THREE.Mesh(poolGeo, sheetMat);
+  pool.name = "waterfall_crest_pool";
+  pool.position.set(0, 0.06, 0.16);
+  pool.receiveShadow = true;
+  g.add(pool);
 
   // side foam edges
   for (const sx of [-1, 1]) {
@@ -344,6 +428,8 @@ function createWaterfall(
   const phase = anims.length * 0.77;
   anims.push((t) => {
     tex.offset.y = (t * 0.85 + phase) % 1;
+    shimmerTex.offset.y = (t * 1.18 + phase * 1.3) % 1;
+    shimmerMat.opacity = 0.62 + Math.sin(t * 3.1 + phase) * 0.18;
     puffs.forEach((p, i) => {
       const k = Math.sin(t * 1.3 + i * 1.7 + phase);
       p.scale.set(1 + k * 0.12, 1 - k * 0.08, 1 + k * 0.1);
@@ -507,7 +593,20 @@ function createAmberCrystalSpire(scale: number, anims: AnimFn[]): THREE.Group {
   const base = createTexturedBox(2.2 * scale, 0.5 * scale, 2.0 * scale, getSandstoneTexture(), { unitsPerTile: 1.4 });
   base.position.y = 0.25 * scale;
   g.add(base);
-  const mat = lit({ color: 0xffb83a, emissive: 0xff9a1e, emissiveIntensity: 0.55, flatShading: true });
+  const mat = new THREE.MeshStandardMaterial({
+    map: getAmberCrystalTexture(),
+    normalMap: getPixelNormalMap("amber_crystal"),
+    normalScale: new THREE.Vector2(0.9, 0.9),
+    roughnessMap: getPixelRoughnessMap("amber_crystal"),
+    roughness: 0.24,
+    metalness: 0.18,
+    envMapIntensity: 1.45,
+    vertexColors: true,
+    color: new THREE.Color(0xffc24d),
+    emissive: new THREE.Color(0xff9c24),
+    emissiveIntensity: 0.58,
+    flatShading: true,
+  });
   const shards: [number, number, number, number, number, number][] = [
     [0, 0, 0.55, 4.6, 0.04, -0.03],
     [-0.6, 0.2, 0.36, 3.1, 0.1, 0.32],
@@ -516,7 +615,7 @@ function createAmberCrystalSpire(scale: number, anims: AnimFn[]): THREE.Group {
     [-0.25, -0.55, 0.26, 1.9, 0.32, 0.1],
   ];
   for (const [x, z, rad, h, rx, rz] of shards) {
-    const geo = new THREE.ConeGeometry(rad * scale, h * scale, 6);
+    const geo = bakeVerticalAO(new THREE.ConeGeometry(rad * scale, h * scale, 6), 0.72, 1.0);
     const shard = new THREE.Mesh(geo, mat);
     shard.position.set(x * scale, 0.4 * scale + (h * scale) / 2, z * scale);
     shard.rotation.set(rx, x * 3, rz);

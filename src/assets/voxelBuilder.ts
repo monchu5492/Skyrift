@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getPixelTexturePbrMaps } from './palettes';
 
 /**
  * Voxel-grid -> merged BufferGeometry builder for Skyrift's 3D pixel art.
@@ -337,9 +338,54 @@ export function createVoxelGrid(): VoxelGrid {
   return new VoxelGrid();
 }
 
-/** Lit vertex-colored material: catches golden-hour directional light + indigo shadow fill. */
-export function createVoxelMaterial(): THREE.MeshLambertMaterial {
-  return new THREE.MeshLambertMaterial({ vertexColors: true });
+/** Lit PBR vertex-colored material: catches golden-hour directional light + HDRI sky fill. */
+export function createVoxelMaterial(): THREE.MeshStandardMaterial {
+  return new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.82,
+    metalness: 0.06,
+    envMapIntensity: 0.5,
+  });
+}
+
+/**
+ * Bake vertical crevice ambient occlusion into vertex colors of a Cylinder/Cone/Box
+ * BufferGeometry (bottom vertices darkened toward bottomAO, top toward topAO).
+ * Zero extra triangles or draw calls.
+ */
+export function bakeVerticalAO(
+  geo: THREE.BufferGeometry,
+  bottomAO = 0.74,
+  topAO = 1.0,
+): THREE.BufferGeometry {
+  const pos = geo.getAttribute("position") as THREE.BufferAttribute | undefined;
+  if (!pos || pos.count === 0) return geo;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i);
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  const span = Math.max(1e-5, maxY - minY);
+  const existing = geo.getAttribute("color") as THREE.BufferAttribute | undefined;
+  const colors = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    const t = (pos.getY(i) - minY) / span;
+    const ao = Math.pow(bottomAO + (topAO - bottomAO) * t, 2.2);
+    const o = i * 3;
+    if (existing) {
+      colors[o] = existing.getX(i) * ao;
+      colors[o + 1] = existing.getY(i) * ao;
+      colors[o + 2] = existing.getZ(i) * ao;
+    } else {
+      colors[o] = ao;
+      colors[o + 1] = ao;
+      colors[o + 2] = ao;
+    }
+  }
+  geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  return geo;
 }
 
 /** Unlit bright material for emissive voxel accents (crystals, eyes, lanterns). */
@@ -382,28 +428,53 @@ export interface BoxOptions {
   /** Shadow flags (both default true for lit boxes). */
   castShadow?: boolean;
   receiveShadow?: boolean;
-  /** Use unlit MeshBasicMaterial instead of lit MeshLambertMaterial. */
+  /** Use unlit MeshBasicMaterial instead of lit MeshStandardMaterial. */
   unlit?: boolean;
+  /** Optional PBR overrides (auto-populated from named pixel textures when omitted). */
+  roughness?: number;
+  metalness?: number;
+  envMapIntensity?: number;
+  normalMap?: THREE.Texture;
+  roughnessMap?: THREE.Texture;
+  normalScale?: number;
+  /** Baked crevice AO multiplier for bottom vertices of vertical faces (default 0.86). */
+  aoBottom?: number;
+  /** Baked crevice AO multiplier for top vertices of vertical faces (e.g. under eaves, default 1.0). */
+  aoTop?: number;
 }
 
 const boxMaterialCache = new Map<string, THREE.Material>();
 
 function getBoxMaterial(opts: BoxOptions, shaded: boolean): THREE.Material {
   const color = opts.color ?? 0xffffff;
-  const emissive = opts.emissive ?? 0x000000;
-  const emissiveIntensity = opts.emissiveIntensity ?? 1;
+  const pbr = getPixelTexturePbrMaps(opts.texture);
+  const emissive = opts.emissive ?? pbr?.profile.sssEmissive ?? 0x000000;
+  const emissiveIntensity = opts.emissiveIntensity ?? (opts.emissive !== undefined ? 1 : (pbr?.profile.sssIntensity ?? 0));
   const unlit = opts.unlit ?? false;
+  const normalMap = opts.normalMap ?? pbr?.normalMap ?? null;
+  const roughnessMap = opts.roughnessMap ?? pbr?.roughnessMap ?? null;
+  const roughness = opts.roughness ?? (roughnessMap ? 1.0 : (pbr?.profile.roughness ?? 0.86));
+  const metalness = opts.metalness ?? pbr?.profile.metalness ?? 0.0;
+  const envMapIntensity = opts.envMapIntensity ?? pbr?.profile.envMapIntensity ?? 0.42;
+  const normalScale = opts.normalScale ?? pbr?.profile.normalStrength ?? 0.65;
+
   const k = [
-    unlit ? 'basic' : 'lambert',
-    opts.texture?.uuid ?? 'none',
-    shaded ? 'vc' : 'flat',
+    unlit ? "basic" : "std",
+    opts.texture?.uuid ?? "none",
+    normalMap?.uuid ?? "none",
+    roughnessMap?.uuid ?? "none",
+    shaded ? "vc" : "flat",
     color,
     emissive,
     emissiveIntensity,
+    roughness,
+    metalness,
+    envMapIntensity,
+    normalScale,
     opts.transparent ? 1 : 0,
     opts.opacity ?? 1,
     opts.doubleSide ? 1 : 0,
-  ].join('|');
+  ].join("|");
   let m = boxMaterialCache.get(k);
   if (!m) {
     if (unlit) {
@@ -417,8 +488,14 @@ function getBoxMaterial(opts: BoxOptions, shaded: boolean): THREE.Material {
         depthWrite: !(opts.transparent ?? false) || (opts.opacity ?? 1) > 0.9,
       });
     } else {
-      m = new THREE.MeshLambertMaterial({
+      m = new THREE.MeshStandardMaterial({
         map: opts.texture ?? null,
+        normalMap,
+        ...(normalMap ? { normalScale: new THREE.Vector2(normalScale, normalScale) } : {}),
+        roughnessMap,
+        roughness,
+        metalness,
+        envMapIntensity,
         vertexColors: shaded,
         color: new THREE.Color(color),
         emissive: new THREE.Color(emissive),
@@ -447,16 +524,26 @@ export function createBoxGeometry(w: number, h: number, d: number, opts: BoxOpti
   // BoxGeometry face order: +x, -x, +y, -y, +z, -z; 4 verts each.
   const faceShade = [shading.sideX, shading.sideX, shading.top, shading.bottom, shading.sideZ, shading.sideZ];
   const faceDims: [number, number][] = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
-  const uv = g.getAttribute('uv') as THREE.BufferAttribute;
+  const uv = g.getAttribute("uv") as THREE.BufferAttribute;
+  const pos = g.getAttribute("position") as THREE.BufferAttribute;
+  const aoBottom = opts.aoBottom ?? 0.86;
+  const aoTop = opts.aoTop ?? 1.0;
   const colors: number[] = [];
   for (let f = 0; f < 6; f++) {
     const [fu, fv] = faceDims[f];
+    const isSide = f === 0 || f === 1 || f === 4 || f === 5;
     for (let i = 0; i < 4; i++) {
       const idx = f * 4 + i;
       uv.setXY(idx, uv.getX(idx) * (fu / upt), uv.getY(idx) * (fv / upt));
+      let shade = faceShade[f];
+      if (isSide) {
+        shade *= pos.getY(idx) < 0 ? aoBottom : aoTop;
+      } else if (f === 3) {
+        shade *= aoBottom;
+      }
+      const c = shaded ? Math.pow(shade, 2.2) : 1;
+      colors.push(c, c, c);
     }
-    const c = shaded ? Math.pow(faceShade[f], 2.2) : 1;
-    for (let i = 0; i < 4; i++) colors.push(c, c, c);
   }
   uv.needsUpdate = true;
   if (shaded) g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));

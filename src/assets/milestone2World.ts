@@ -8,8 +8,9 @@ import {
   getRuinStoneTexture,
   getSandstoneTexture,
   getTimberTexture,
+  getPixelTexturePbrMaps,
 } from './palettes';
-import { createBox, createEmissiveBox, createTexturedBox, type Hex } from './voxelBuilder';
+import { bakeVerticalAO, createBox, createEmissiveBox, createTexturedBox, type Hex } from './voxelBuilder';
 
 /**
  * Milestone 2 world setpieces:
@@ -77,6 +78,41 @@ export function getSolarDialTexture(): THREE.DataTexture {
   return tex;
 }
 
+function pbrMat(opts: {
+  map?: THREE.Texture;
+  color?: Hex;
+  emissive?: Hex;
+  emissiveIntensity?: number;
+  roughness?: number;
+  metalness?: number;
+  envMapIntensity?: number;
+  vertexColors?: boolean;
+  side?: THREE.Side;
+  transparent?: boolean;
+  opacity?: number;
+}): THREE.MeshStandardMaterial {
+  const pbr = getPixelTexturePbrMaps(opts.map);
+  const normalMap = pbr?.normalMap ?? null;
+  const roughnessMap = pbr?.roughnessMap ?? null;
+  const ns = pbr?.profile.normalStrength ?? 0.7;
+  return new THREE.MeshStandardMaterial({
+    map: opts.map ?? null,
+    normalMap,
+    ...(normalMap ? { normalScale: new THREE.Vector2(ns, ns) } : {}),
+    roughnessMap,
+    roughness: opts.roughness ?? (roughnessMap ? 1.0 : (pbr?.profile.roughness ?? 0.82)),
+    metalness: opts.metalness ?? pbr?.profile.metalness ?? 0.0,
+    envMapIntensity: opts.envMapIntensity ?? pbr?.profile.envMapIntensity ?? 0.5,
+    vertexColors: opts.vertexColors ?? false,
+    color: new THREE.Color(opts.color ?? 0xffffff),
+    emissive: new THREE.Color(opts.emissive ?? 0x000000),
+    emissiveIntensity: opts.emissiveIntensity ?? 1,
+    side: opts.side ?? THREE.FrontSide,
+    transparent: opts.transparent ?? false,
+    opacity: opts.opacity ?? 1,
+  });
+}
+
 function shadow(mesh: THREE.Mesh, cast = true, receive = true): THREE.Mesh {
   mesh.castShadow = cast;
   mesh.receiveShadow = receive;
@@ -120,19 +156,19 @@ export function createSunbloomBossAltar(): BossAltarHandle {
   const sand = getSandstoneTexture();
 
   // Stepped octagonal dais (low: top ~0.3u)
-  const step1 = shadow(new THREE.Mesh(new THREE.CylinderGeometry(BOSS_ALTAR_RADIUS, BOSS_ALTAR_RADIUS + 0.15, 0.12, 8), new THREE.MeshLambertMaterial({ map: ruin })));
+  const step1 = shadow(new THREE.Mesh(bakeVerticalAO(new THREE.CylinderGeometry(BOSS_ALTAR_RADIUS, BOSS_ALTAR_RADIUS + 0.15, 0.12, 8), 0.72, 1.0), pbrMat({ map: ruin, vertexColors: true })));
   step1.name = 'altar_step_lower';
   step1.rotation.y = Math.PI / 8;
   step1.position.y = 0.06;
   g.add(step1);
 
-  const step2 = shadow(new THREE.Mesh(new THREE.CylinderGeometry(2.15, 2.25, 0.1, 8), new THREE.MeshLambertMaterial({ map: sand, color: new THREE.Color(0xfff0c8) })));
+  const step2 = shadow(new THREE.Mesh(bakeVerticalAO(new THREE.CylinderGeometry(2.15, 2.25, 0.1, 8), 0.74, 1.0), pbrMat({ map: sand, color: 0xfff0c8, vertexColors: true })));
   step2.name = 'altar_step_upper';
   step2.rotation.y = Math.PI / 8;
   step2.position.y = 0.17;
   g.add(step2);
 
-  const step3 = shadow(new THREE.Mesh(new THREE.CylinderGeometry(1.7, 1.78, 0.08, 8), new THREE.MeshLambertMaterial({ map: ruin })));
+  const step3 = shadow(new THREE.Mesh(bakeVerticalAO(new THREE.CylinderGeometry(1.7, 1.78, 0.08, 8), 0.76, 1.0), pbrMat({ map: ruin, vertexColors: true })));
   step3.name = 'altar_step_top';
   step3.rotation.y = Math.PI / 8;
   step3.position.y = 0.26;
@@ -143,17 +179,20 @@ export function createSunbloomBossAltar(): BossAltarHandle {
   dialGeo.rotateX(-Math.PI / 2);
   const dial = new THREE.Mesh(
     dialGeo,
-    new THREE.MeshLambertMaterial({
+    pbrMat({
       map: getSolarDialTexture(),
-      emissive: new THREE.Color(S.amber),
-      emissiveIntensity: 0.18,
+      emissive: S.amber,
+      emissiveIntensity: 0.22,
+      roughness: 0.56,
+      metalness: 0.22,
+      envMapIntensity: 0.95,
     }),
   );
   dial.name = 'altar_solar_dial';
   dial.position.y = 0.305;
   dial.receiveShadow = true;
   g.add(dial);
-  const dialMat = dial.material as THREE.MeshLambertMaterial;
+  const dialMat = dial.material as THREE.MeshStandardMaterial;
 
   const runeRing = litRing(1.52, 1.64, S.amberLight, 0.8);
   runeRing.name = 'altar_rune_ring';
@@ -173,7 +212,7 @@ export function createSunbloomBossAltar(): BossAltarHandle {
     const post = createTexturedBox(0.26, 0.55, 0.26, sand, { unitsPerTile: 1, color: 0xe8c98a });
     post.position.set(bx, 0.55, bz);
     g.add(post);
-    const bowl = shadow(new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.2, 0.22, 6), new THREE.MeshLambertMaterial({ map: getForgeBrickTexture() })));
+    const bowl = shadow(new THREE.Mesh(bakeVerticalAO(new THREE.CylinderGeometry(0.34, 0.2, 0.22, 6), 0.72, 1.0), pbrMat({ map: getForgeBrickTexture(), vertexColors: true })));
     bowl.position.set(bx, 0.92, bz);
     g.add(bowl);
     const flame = createEmissiveBox(0.26, 0.42, 0.26, S.amber);
@@ -271,7 +310,7 @@ function pennant(color: Hex, length = 0.9): THREE.Mesh {
   geo.computeVertexNormals();
   const m = new THREE.Mesh(
     geo,
-    new THREE.MeshLambertMaterial({ color: new THREE.Color(color), side: THREE.DoubleSide }),
+    pbrMat({ color, side: THREE.DoubleSide, roughness: 0.90, metalness: 0.0, envMapIntensity: 0.28 }),
   );
   m.castShadow = true;
   return m;
@@ -316,7 +355,7 @@ export function buildForgeUpgrades(forge: THREE.Group, anims: AnimFn[]): TierSet
     const bar = createBox(1.25, 0.1, 0.1, { color: H.timberDark });
     bar.position.set(0, 1.3, 0);
     rack.add(bar);
-    const shield = shadow(new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.08, 8), new THREE.MeshLambertMaterial({ color: 0x6f8fc8 })));
+    const shield = shadow(new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.08, 8), pbrMat({ color: 0x7c9ed8, metalness: 0.85, roughness: 0.28, envMapIntensity: 1.35 })));
     shield.rotation.x = Math.PI / 2;
     shield.position.set(-0.22, 0.9, 0.08);
     rack.add(shield);
@@ -433,11 +472,11 @@ export function buildSkiffDockUpgrades(
 
   // Lv2: gilded mooring bollards
   for (const [px, pz] of [[-2.0, -3.5], [2.0, -3.5], [-2.0, 1.1], [2.0, 1.1]] as const) {
-    const cap = shadow(new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.27, 0.22, 6), new THREE.MeshLambertMaterial({ color: GOLD })));
+    const cap = shadow(new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.27, 0.22, 6), pbrMat({ color: GOLD, metalness: 0.84, roughness: 0.28, envMapIntensity: 1.35 })));
     cap.name = 'gilded_bollard';
     cap.position.set(px, 1.24, pz);
     lv2.add(cap);
-    const knob = new THREE.Mesh(new THREE.OctahedronGeometry(0.15, 0), new THREE.MeshLambertMaterial({ color: GOLD_HI }));
+    const knob = new THREE.Mesh(new THREE.OctahedronGeometry(0.15, 0), pbrMat({ color: GOLD_HI, metalness: 0.88, roughness: 0.22, envMapIntensity: 1.45 }));
     knob.position.set(px, 1.42, pz);
     lv2.add(knob);
   }
@@ -495,7 +534,7 @@ export function buildSkiffDockUpgrades(
   const arch = new THREE.Group();
   arch.name = 'brass_sky_archway';
   for (const sx of [-2.3, 2.3]) {
-    const col = shadow(new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 3.4, 6), new THREE.MeshLambertMaterial({ color: BRASS })));
+    const col = shadow(new THREE.Mesh(bakeVerticalAO(new THREE.CylinderGeometry(0.16, 0.2, 3.4, 6), 0.72, 1.0), pbrMat({ color: BRASS, metalness: 0.82, roughness: 0.32, envMapIntensity: 1.30, vertexColors: true })));
     col.position.set(sx, 1.7, 1.0);
     arch.add(col);
     const foot = createTexturedBox(0.6, 0.3, 0.6, getSandstoneTexture(), { unitsPerTile: 1 });
@@ -503,7 +542,7 @@ export function buildSkiffDockUpgrades(
     arch.add(foot);
   }
   const archGeo = new THREE.TorusGeometry(2.3, 0.13, 3, 12, Math.PI);
-  const archMesh = shadow(new THREE.Mesh(archGeo, new THREE.MeshLambertMaterial({ color: GOLD })));
+  const archMesh = shadow(new THREE.Mesh(archGeo, pbrMat({ color: GOLD, metalness: 0.86, roughness: 0.26, envMapIntensity: 1.40 })));
   archMesh.position.set(0, 3.4, 1.0);
   arch.add(archMesh);
   const keystone = createEmissiveBox(0.36, 0.36, 0.3, 0x9ff0ff);
@@ -602,7 +641,7 @@ export function buildAlchemyUpgrades(spire: THREE.Group, anims: AnimFn[]): TierS
   }
   const bubbles: THREE.Mesh[] = [];
   [-0.7, 0.7].forEach((pz, i) => {
-    const vat = shadow(new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.28, 0.55, 6), new THREE.MeshLambertMaterial({ color: 0x5a4636 })));
+    const vat = shadow(new THREE.Mesh(bakeVerticalAO(new THREE.CylinderGeometry(0.34, 0.28, 0.55, 6), 0.72, 1.0), pbrMat({ color: 0x5a4636, roughness: 0.84, metalness: 0.12, envMapIntensity: 0.48, vertexColors: true })));
     vat.position.set(0, 1.34, pz);
     rack.add(vat);
     const brew = createEmissiveBox(0.5, 0.06, 0.5, i === 0 ? 0x7dffb0 : 0xc07dff);
@@ -620,7 +659,7 @@ export function buildAlchemyUpgrades(spire: THREE.Group, anims: AnimFn[]): TierS
   alembicColors.forEach((c, i) => {
     const flask = new THREE.Mesh(
       new THREE.OctahedronGeometry(0.22, 0),
-      new THREE.MeshLambertMaterial({ color: c, emissive: new THREE.Color(c), emissiveIntensity: 0.6, transparent: true, opacity: 0.85 }),
+      pbrMat({ color: c, emissive: c, emissiveIntensity: 0.65, roughness: 0.16, metalness: 0.12, envMapIntensity: 1.40, transparent: true, opacity: 0.86 }),
     );
     flask.name = 'glass_alembic';
     flask.castShadow = true;

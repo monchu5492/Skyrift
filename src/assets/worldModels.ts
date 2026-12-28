@@ -20,6 +20,8 @@ import {
   getRuinStoneTexture,
   getAmberCrystalTexture,
   getForgeBrickTexture,
+  getForgeMetalTexture,
+  getPixelTexturePbrMaps,
   getLeafCanopyTexture,
   getCloudTexture,
 } from './palettes';
@@ -97,12 +99,30 @@ function makeLitMaterial(opts: {
   emissiveIntensity?: number;
   side?: THREE.Side;
   flatShading?: boolean;
-}): THREE.MeshLambertMaterial {
-  return new THREE.MeshLambertMaterial({
+  vertexColors?: boolean;
+  roughness?: number;
+  metalness?: number;
+  envMapIntensity?: number;
+}): THREE.MeshStandardMaterial {
+  const pbr = getPixelTexturePbrMaps(opts.map);
+  const normalMap = pbr?.normalMap ?? null;
+  const roughnessMap = pbr?.roughnessMap ?? null;
+  const normalStrength = pbr?.profile.normalStrength ?? 0.65;
+  const emissive = opts.emissive ?? pbr?.profile.sssEmissive ?? 0x000000;
+  const emissiveIntensity =
+    opts.emissiveIntensity ?? (opts.emissive !== undefined ? 1 : (pbr?.profile.sssIntensity ?? 0));
+  return new THREE.MeshStandardMaterial({
     map: opts.map ?? null,
+    normalMap,
+    ...(normalMap ? { normalScale: new THREE.Vector2(normalStrength, normalStrength) } : {}),
+    roughnessMap,
+    roughness: opts.roughness ?? (roughnessMap ? 1.0 : (pbr?.profile.roughness ?? 0.85)),
+    metalness: opts.metalness ?? pbr?.profile.metalness ?? 0.0,
+    envMapIntensity: opts.envMapIntensity ?? pbr?.profile.envMapIntensity ?? 0.45,
+    vertexColors: opts.vertexColors ?? false,
     color: new THREE.Color(opts.color ?? 0xffffff),
-    emissive: new THREE.Color(opts.emissive ?? 0x000000),
-    emissiveIntensity: opts.emissiveIntensity ?? 1,
+    emissive: new THREE.Color(emissive),
+    emissiveIntensity,
     side: opts.side ?? THREE.FrontSide,
     flatShading: opts.flatShading ?? false,
   });
@@ -125,6 +145,7 @@ function createPlanarDisc(
     castShadow?: boolean;
     receiveShadow?: boolean;
     elongateZ?: number;
+    rimAO?: number;
     name?: string;
   } = {},
 ): THREE.Mesh {
@@ -132,10 +153,12 @@ function createPlanarDisc(
   const wobble = opts.wobble ?? 0.06;
   const seed = opts.seed ?? 1;
   const elongateZ = opts.elongateZ ?? 1;
+  const rimAO = Math.pow(opts.rimAO ?? 0.87, 2.2);
 
   const positions: number[] = [0, y, 0];
   const normals: number[] = [0, 1, 0];
   const uvs: number[] = [0, 0];
+  const colors: number[] = [1, 1, 1];
   const indices: number[] = [];
 
   for (let i = 0; i < segments; i++) {
@@ -146,6 +169,7 @@ function createPlanarDisc(
     positions.push(x, y, z);
     normals.push(0, 1, 0);
     uvs.push(x / unitsPerTile, z / unitsPerTile);
+    colors.push(rimAO, rimAO, rimAO);
   }
   for (let i = 0; i < segments; i++) {
     const next = (i + 1) % segments;
@@ -154,14 +178,15 @@ function createPlanarDisc(
   }
 
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
   geo.setIndex(indices);
   geo.computeBoundingBox();
   geo.computeBoundingSphere();
 
-  const mat = makeLitMaterial({ map: texture, color: opts.color ?? 0xffffff });
+  const mat = makeLitMaterial({ map: texture, color: opts.color ?? 0xffffff, vertexColors: true });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.name = opts.name ?? 'planar_disc';
   mesh.castShadow = opts.castShadow ?? false;
@@ -189,7 +214,12 @@ function createRockTier(
 
   const positions: number[] = [];
   const uvs: number[] = [];
+  const colors: number[] = [];
   const indices: number[] = [];
+  // Baked crevice AO: darkened under island overhang & underside taper
+  const topAO = Math.pow(topY < -0.5 ? 0.70 : 0.80, 2.2);
+  const botAO = Math.pow(0.62, 2.2);
+  const capAO = Math.pow(0.52, 2.2);
 
   const ringPt = (i: number, r: number, y: number): [number, number, number] => {
     const a = (i / segments) * Math.PI * 2;
@@ -211,6 +241,7 @@ function createRockTier(
 
     positions.push(...p0, ...p1, ...p2, ...p3);
     uvs.push(0, vSpan, uSpan, vSpan, uSpan, 0, 0, 0);
+    colors.push(topAO, topAO, topAO, topAO, topAO, topAO, botAO, botAO, botAO, botAO, botAO, botAO);
     // Outward-facing CCW quad
     indices.push(vIdx, vIdx + 1, vIdx + 2, vIdx, vIdx + 2, vIdx + 3);
     vIdx += 4;
@@ -221,11 +252,13 @@ function createRockTier(
     const centerIdx = vIdx;
     positions.push(0, bottomY - 0.35, 0);
     uvs.push(0.5, 0.5);
+    colors.push(capAO, capAO, capAO);
     vIdx++;
     for (let i = 0; i < segments; i++) {
       const p = ringPt(i, bottomRadius, bottomY);
       positions.push(...p);
       uvs.push(p[0] / upt, p[2] / upt);
+      colors.push(botAO, botAO, botAO);
     }
     for (let i = 0; i < segments; i++) {
       const next = (i + 1) % segments;
@@ -234,8 +267,9 @@ function createRockTier(
   }
 
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
   geo.setIndex(indices);
   geo.computeVertexNormals();
   geo.computeBoundingBox();
@@ -243,7 +277,7 @@ function createRockTier(
 
   const mesh = new THREE.Mesh(
     geo,
-    makeLitMaterial({ map: texture, color: opts.color ?? 0xffffff, flatShading: true }),
+    makeLitMaterial({ map: texture, color: opts.color ?? 0xffffff, flatShading: true, vertexColors: true }),
   );
   mesh.name = opts.name ?? 'rock_tier';
   mesh.castShadow = true;
@@ -725,7 +759,7 @@ function createLantern(anims: AnimFn[]): THREE.Group {
   base.position.y = 0.12;
   g.add(base);
 
-  const post = createBox(0.16, 2.5, 0.16, { color: H.lanternIron });
+  const post = createBox(0.16, 2.5, 0.16, { color: H.lanternIron, metalness: 0.78, roughness: 0.38, envMapIntensity: 1.15, aoBottom: 0.72 });
   post.position.y = 1.35;
   g.add(post);
 
@@ -996,6 +1030,8 @@ export function createSkyHavenIsland(radius: number): SkyHavenWorldHandle {
   forge.add(forgePlinth);
 
   const forgeBody = createTexturedBox(5.0, 3.1, 3.8, getHalfTimberWallTexture(), {
+    aoTop: 0.74,
+    aoBottom: 0.78,
     unitsPerTile: 2.5,
   });
   forgeBody.position.set(0, 1.75, -0.15);
@@ -1053,10 +1089,10 @@ export function createSkyHavenIsland(radius: number): SkyHavenWorldHandle {
   const anvilStump = createBox(0.62, 0.52, 0.52, { color: H.timberDark });
   anvilStump.position.set(1.35, 0.44, 3.2);
   forge.add(anvilStump);
-  const anvil = createBox(1.12, 0.34, 0.46, { color: H.forgeMetal });
+  const anvil = createTexturedBox(1.12, 0.34, 0.46, getForgeMetalTexture(), { unitsPerTile: 0.7, color: 0xd0d8e4, aoBottom: 0.74 });
   anvil.position.set(1.35, 0.86, 3.2);
   forge.add(anvil);
-  const horn = createBox(0.38, 0.2, 0.28, { color: H.forgeMetalLight });
+  const horn = createTexturedBox(0.38, 0.2, 0.28, getForgeMetalTexture(), { unitsPerTile: 0.6, color: 0xe6ecf5 });
   horn.position.set(0.65, 0.84, 3.2);
   forge.add(horn);
 
@@ -1074,12 +1110,16 @@ export function createSkyHavenIsland(radius: number): SkyHavenWorldHandle {
 
   const spireLower = createTexturedBox(3.2, 3.0, 3.2, getHalfTimberWallTexture(), {
     unitsPerTile: 2.2,
+    aoTop: 0.72,
+    aoBottom: 0.76,
   });
   spireLower.position.y = 1.86;
   spire.add(spireLower);
 
   const spireUpper = createTexturedBox(3.6, 2.4, 3.6, getHalfTimberWallTexture(), {
     unitsPerTile: 2.2,
+    aoTop: 0.74,
+    aoBottom: 0.80,
   });
   spireUpper.position.y = 4.56;
   spire.add(spireUpper);
@@ -1114,7 +1154,7 @@ export function createSkyHavenIsland(radius: number): SkyHavenWorldHandle {
   spireRoofGeo.rotateY(Math.PI / 4);
   const spireRoofMesh = new THREE.Mesh(
     spireRoofGeo,
-    makeLitMaterial({ map: getRoofShinglesTexture() }),
+    makeLitMaterial({ map: getRoofShinglesTexture(), roughness: 0.54, metalness: 0.16, envMapIntensity: 0.95 }),
   );
   spireRoofMesh.name = 'spire_roof';
   spireRoofMesh.position.y = 7.52;

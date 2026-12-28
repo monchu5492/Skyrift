@@ -421,6 +421,10 @@ function hash2(x: number, y: number, seed: number): number {
   return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
 }
 
+function clampByte(v: number): number {
+  return v < 0 ? 0 : v > 255 ? 255 : Math.round(v);
+}
+
 function buildProceduralTexture(
   cacheKey: string,
   width: number,
@@ -430,19 +434,37 @@ function buildProceduralTexture(
 ): THREE.DataTexture {
   const existing = textureCache.get(cacheKey);
   if (existing) return existing;
+  const name = cacheKey.startsWith("named:") ? (cacheKey.slice(6) as PixelTextureName) : undefined;
+  const profile = name ? PIXEL_MATERIAL_PROFILES[name] : undefined;
+  const noiseAmp = profile?.pixelNoise ?? 0;
+  const noiseSeed = name ? name.split("").reduce((acc, ch) => acc * 31 + ch.charCodeAt(0), 17) : 131;
+
   const data = new Uint8Array(width * height * 4);
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const hex = pixelFn(x, y, width, height);
       const [r, g, b] = hexToRgb(hex);
+      let dr = 0;
+      let dg = 0;
+      let db = 0;
+      if (noiseAmp > 0) {
+        // Subtle tactile pixel-aligned micro-grain (warm-biased luminance grit)
+        const n = (hash2(x, y, noiseSeed) - 0.5) * 2 * noiseAmp;
+        const chroma = (hash2(x, y, noiseSeed + 79) - 0.5) * noiseAmp * 0.35;
+        dr = n + chroma;
+        dg = n;
+        db = n - chroma * 0.6;
+      }
       const i = (y * width + x) * 4;
-      data[i] = r;
-      data[i + 1] = g;
-      data[i + 2] = b;
+      data[i] = clampByte(r + dr);
+      data[i + 1] = clampByte(g + dg);
+      data[i + 2] = clampByte(b + db);
       data[i + 3] = 255;
     }
   }
-  return makeDataTexture(data, width, height, cacheKey, options);
+  const tex = makeDataTexture(data, width, height, cacheKey, options);
+  if (name) tex.userData.pixelTextureName = name;
+  return tex;
 }
 
 // ---------------------------------------------------------------------------
@@ -940,8 +962,264 @@ const TEXTURE_BUILDERS: Record<PixelTextureName, () => THREE.DataTexture> = {
     }),
 };
 
+// ---------------------------------------------------------------------------
+// AAA HD-2D PBR Material Profiles + Pixel-Aligned Normal & Roughness Maps
+// ---------------------------------------------------------------------------
+
+export interface PixelMaterialProfile {
+  /** Base roughness (0 = mirror, 1 = matte). */
+  roughness: number;
+  /** Per-pixel roughness variation driven by surface luminance & crevices. */
+  roughnessSpread: number;
+  /** Metalness (0 = dielectric, 1 = metallic). */
+  metalness: number;
+  /** Tangent-space normal relief strength (0..1.5). */
+  normalStrength: number;
+  /** Multiplier for scene.environment HDRI sky reflections. */
+  envMapIntensity: number;
+  /** Tactile procedural RGB pixel-noise amplitude (0..12). */
+  pixelNoise: number;
+  /** Optional warm backlit SSS rim glow tint for foliage, crystals & water. */
+  sssEmissive?: Hex;
+  sssIntensity?: number;
+}
+
+export const PIXEL_MATERIAL_PROFILES: Record<PixelTextureName, PixelMaterialProfile> = {
+  // Matte organic ground & foliage
+  haven_grass:       { roughness: 0.94, roughnessSpread: 0.08, metalness: 0.0,  normalStrength: 0.45, envMapIntensity: 0.25, pixelNoise: 7 },
+  sunbloom_mesa:     { roughness: 0.93, roughnessSpread: 0.08, metalness: 0.0,  normalStrength: 0.48, envMapIntensity: 0.28, pixelNoise: 7 },
+  sunbloom_earth:    { roughness: 0.90, roughnessSpread: 0.10, metalness: 0.0,  normalStrength: 0.55, envMapIntensity: 0.30, pixelNoise: 9 },
+  leaf_canopy:       { roughness: 0.88, roughnessSpread: 0.10, metalness: 0.0,  normalStrength: 0.52, envMapIntensity: 0.32, pixelNoise: 6, sssEmissive: 0x9ec94a, sssIntensity: 0.16 },
+  cherry_blossom:    { roughness: 0.86, roughnessSpread: 0.10, metalness: 0.0,  normalStrength: 0.48, envMapIntensity: 0.34, pixelNoise: 6, sssEmissive: 0xffa4b8, sssIntensity: 0.20 },
+  pine_needles:      { roughness: 0.90, roughnessSpread: 0.10, metalness: 0.0,  normalStrength: 0.55, envMapIntensity: 0.30, pixelNoise: 6, sssEmissive: 0x82b844, sssIntensity: 0.13 },
+
+  // Matte wood, plaster & woven awnings
+  timber:            { roughness: 0.88, roughnessSpread: 0.12, metalness: 0.0,  normalStrength: 0.68, envMapIntensity: 0.32, pixelNoise: 8 },
+  crate_wood:        { roughness: 0.90, roughnessSpread: 0.10, metalness: 0.0,  normalStrength: 0.72, envMapIntensity: 0.30, pixelNoise: 8 },
+  barrel_wood:       { roughness: 0.84, roughnessSpread: 0.18, metalness: 0.08, normalStrength: 0.74, envMapIntensity: 0.42, pixelNoise: 7 },
+  half_timber_wall:  { roughness: 0.91, roughnessSpread: 0.10, metalness: 0.0,  normalStrength: 0.65, envMapIntensity: 0.28, pixelNoise: 7 },
+  awning_red:        { roughness: 0.92, roughnessSpread: 0.08, metalness: 0.0,  normalStrength: 0.38, envMapIntensity: 0.25, pixelNoise: 5 },
+  awning_blue:       { roughness: 0.92, roughnessSpread: 0.08, metalness: 0.0,  normalStrength: 0.38, envMapIntensity: 0.25, pixelNoise: 5 },
+  cloud:             { roughness: 0.96, roughnessSpread: 0.04, metalness: 0.0,  normalStrength: 0.18, envMapIntensity: 0.22, pixelNoise: 3 },
+  airship_hull:      { roughness: 0.78, roughnessSpread: 0.22, metalness: 0.18, normalStrength: 0.62, envMapIntensity: 0.65, pixelNoise: 6 },
+
+  // Tactile stone, cobblestone, sandstone & roofs
+  cobblestone_plaza: { roughness: 0.78, roughnessSpread: 0.22, metalness: 0.02, normalStrength: 0.85, envMapIntensity: 0.55, pixelNoise: 9 },
+  sandstone:         { roughness: 0.82, roughnessSpread: 0.16, metalness: 0.0,  normalStrength: 0.76, envMapIntensity: 0.45, pixelNoise: 9 },
+  ruin_stone:        { roughness: 0.80, roughnessSpread: 0.18, metalness: 0.02, normalStrength: 0.82, envMapIntensity: 0.50, pixelNoise: 9 },
+  forge_brick:       { roughness: 0.84, roughnessSpread: 0.16, metalness: 0.02, normalStrength: 0.84, envMapIntensity: 0.44, pixelNoise: 8 },
+  roof_shingles:     { roughness: 0.72, roughnessSpread: 0.18, metalness: 0.08, normalStrength: 0.80, envMapIntensity: 0.62, pixelNoise: 7 },
+  pagoda_roof:       { roughness: 0.46, roughnessSpread: 0.16, metalness: 0.18, normalStrength: 0.76, envMapIntensity: 0.95, pixelNoise: 6 },
+  vista_rock:        { roughness: 0.84, roughnessSpread: 0.14, metalness: 0.0,  normalStrength: 0.68, envMapIntensity: 0.42, pixelNoise: 7 },
+
+  // Wet cliff rock & mossy stone (catches sky sheen on wet facets)
+  haven_cliff:       { roughness: 0.62, roughnessSpread: 0.24, metalness: 0.05, normalStrength: 0.88, envMapIntensity: 0.78, pixelNoise: 9 },
+  sunbloom_cliff:    { roughness: 0.68, roughnessSpread: 0.22, metalness: 0.04, normalStrength: 0.84, envMapIntensity: 0.68, pixelNoise: 9 },
+  mossy_stone:       { roughness: 0.64, roughnessSpread: 0.24, metalness: 0.04, normalStrength: 0.86, envMapIntensity: 0.74, pixelNoise: 9 },
+
+  // Metallic forge iron, glossy glass windows, glowing sun-crystals & shimmering water
+  forge_metal:       { roughness: 0.34, roughnessSpread: 0.20, metalness: 0.84, normalStrength: 0.78, envMapIntensity: 1.30, pixelNoise: 7 },
+  mullioned_window:  { roughness: 0.48, roughnessSpread: 0.42, metalness: 0.12, normalStrength: 0.70, envMapIntensity: 1.10, pixelNoise: 4 },
+  amber_crystal:     { roughness: 0.22, roughnessSpread: 0.16, metalness: 0.16, normalStrength: 0.90, envMapIntensity: 1.40, pixelNoise: 5, sssEmissive: 0xffa62b, sssIntensity: 0.32 },
+  waterfall:         { roughness: 0.18, roughnessSpread: 0.14, metalness: 0.12, normalStrength: 0.65, envMapIntensity: 1.45, pixelNoise: 4, sssEmissive: 0xb8eeff, sssIntensity: 0.24 },
+};
+
+export function getPixelMaterialProfile(name: PixelTextureName): PixelMaterialProfile {
+  return { ...PIXEL_MATERIAL_PROFILES[name] };
+}
+
+function makeLinearDataTexture(
+  data: Uint8Array,
+  width: number,
+  height: number,
+  cacheKey: string,
+): THREE.DataTexture {
+  const cached = textureCache.get(cacheKey);
+  if (cached) return cached;
+  const tex = new THREE.DataTexture(data, width, height, THREE.RGBAFormat, THREE.UnsignedByteType);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.flipY = true;
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.needsUpdate = true;
+  textureCache.set(cacheKey, tex);
+  return tex;
+}
+
+/**
+ * Pixel-aligned tangent-space normalMap derived from the named texture albedo
+ * luminance + surface micro-relief. Crisp NearestFilter, NoColorSpace, cached.
+ */
+export function getPixelNormalMap(name: PixelTextureName): THREE.DataTexture {
+  const cacheKey = `normal:${name}`;
+  const cached = textureCache.get(cacheKey);
+  if (cached) return cached;
+
+  const albedo = getPixelTexture(name);
+  const img = albedo.image as { data: Uint8Array; width: number; height: number };
+  const w = img.width;
+  const h = img.height;
+  const src = img.data;
+  const profile = PIXEL_MATERIAL_PROFILES[name];
+  const strength = profile.normalStrength * 2.2;
+
+  const lum = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) {
+    const o = i * 4;
+    lum[i] = (0.299 * src[o] + 0.587 * src[o + 1] + 0.114 * src[o + 2]) / 255;
+  }
+
+  const out = new Uint8Array(w * h * 4);
+  const sample = (x: number, y: number): number => lum[((y + h) % h) * w + ((x + w) % w)];
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      // Wrapped 3x3 Sobel gradient for crisp tileable pixel-aligned normals
+      const tl = sample(x - 1, y - 1);
+      const t  = sample(x,     y - 1);
+      const tr = sample(x + 1, y - 1);
+      const l  = sample(x - 1, y);
+      const r  = sample(x + 1, y);
+      const bl = sample(x - 1, y + 1);
+      const b  = sample(x,     y + 1);
+      const br = sample(x + 1, y + 1);
+
+      const dx = (tr + 2 * r + br) - (tl + 2 * l + bl);
+      const dy = (bl + 2 * b + br) - (tl + 2 * t + tr);
+
+      let nx = -dx * strength;
+      let ny = -dy * strength;
+      let nz = 1.0;
+      const invLen = 1 / Math.hypot(nx, ny, nz);
+      nx *= invLen;
+      ny *= invLen;
+      nz *= invLen;
+
+      const o = (y * w + x) * 4;
+      out[o] = clampByte((nx * 0.5 + 0.5) * 255);
+      out[o + 1] = clampByte((ny * 0.5 + 0.5) * 255);
+      out[o + 2] = clampByte((nz * 0.5 + 0.5) * 255);
+      out[o + 3] = 255;
+    }
+  }
+  return makeLinearDataTexture(out, w, h, cacheKey);
+}
+
+/**
+ * Pixel-aligned roughnessMap derived from the named texture profile & albedo.
+ * High luminance crests/rivets/wet streaks become smoother; dark seams/mortar
+ * stay rough. Crisp NearestFilter, NoColorSpace, cached.
+ */
+export function getPixelRoughnessMap(name: PixelTextureName): THREE.DataTexture {
+  const cacheKey = `roughness:${name}`;
+  const cached = textureCache.get(cacheKey);
+  if (cached) return cached;
+
+  const albedo = getPixelTexture(name);
+  const img = albedo.image as { data: Uint8Array; width: number; height: number };
+  const w = img.width;
+  const h = img.height;
+  const src = img.data;
+  const profile = PIXEL_MATERIAL_PROFILES[name];
+  const seed = name.split("").reduce((acc, ch) => acc * 37 + ch.charCodeAt(0), 53);
+
+  const out = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const o = (y * w + x) * 4;
+      const lum = (0.299 * src[o] + 0.587 * src[o + 1] + 0.114 * src[o + 2]) / 255;
+      const jitter = (hash2(x, y, seed) - 0.5) * 0.06;
+      let rVal = profile.roughness + (0.5 - lum) * profile.roughnessSpread + jitter;
+
+      // Material-specific tactile accents
+      if (name === "mullioned_window") {
+        // Glossy warm glass panes vs matte wood frame
+        rVal = lum > 0.48 ? 0.18 + jitter * 0.4 : 0.88 + jitter;
+      } else if (name === "airship_hull" && (y === 3 || y === 12)) {
+        // Polished brass hull bands
+        rVal = 0.28 + jitter * 0.5;
+      } else if (name === "haven_cliff" || name === "mossy_stone") {
+        // Subtle vertical wet rock sheen streaks
+        const wet = hash2(x, Math.floor(y / 4), seed + 19);
+        if (wet > 0.72) rVal -= 0.16;
+      }
+
+      const b = clampByte(Math.max(0.08, Math.min(0.99, rVal)) * 255);
+      out[o] = b;
+      out[o + 1] = b;
+      out[o + 2] = b;
+      out[o + 3] = 255;
+    }
+  }
+  return makeLinearDataTexture(out, w, h, cacheKey);
+}
+
+export interface PixelPbrBundle {
+  name: PixelTextureName;
+  profile: PixelMaterialProfile;
+  normalMap: THREE.DataTexture;
+  roughnessMap: THREE.DataTexture;
+}
+
+/** Look up pixel-aligned PBR normal/roughness maps & material profile for any named texture. */
+export function getPixelTexturePbrMaps(texture: THREE.Texture | null | undefined): PixelPbrBundle | null {
+  const name = texture?.userData?.pixelTextureName as PixelTextureName | undefined;
+  if (!name || !(name in PIXEL_MATERIAL_PROFILES)) return null;
+  return {
+    name,
+    profile: PIXEL_MATERIAL_PROFILES[name],
+    normalMap: getPixelNormalMap(name),
+    roughnessMap: getPixelRoughnessMap(name),
+  };
+}
+
+/**
+ * 16x32 crisp pixel-sparkle sky-shimmer specular overlay texture for water
+ * surfaces & waterfalls (NearestFilter, AdditiveBlending friendly).
+ */
+export function getWaterShimmerTexture(): THREE.DataTexture {
+  const cacheKey = "named:water_shimmer";
+  const cached = textureCache.get(cacheKey);
+  if (cached) return cached;
+  const w = 16;
+  const h = 32;
+  const data = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const o = (y * w + x) * 4;
+      const n = hash2(x, y, 1217);
+      const wave = Math.sin((y / h) * Math.PI * 4 + x * 0.85) * 0.5 + 0.5;
+      if (n > 0.86 && wave > 0.52) {
+        // Crisp sunlit sky-white / warm-gold specular glint pixel
+        const warm = n > 0.93;
+        data[o] = warm ? 255 : 220;
+        data[o + 1] = warm ? 246 : 248;
+        data[o + 2] = warm ? 205 : 255;
+        data[o + 3] = Math.round((0.55 + (n - 0.86) * 3.0) * 255);
+      } else if (n > 0.76 && wave > 0.78) {
+        // Soft sky-reflection ripple streak
+        data[o] = 175;
+        data[o + 1] = 232;
+        data[o + 2] = 255;
+        data[o + 3] = 95;
+      } else {
+        data[o] = 0;
+        data[o + 1] = 0;
+        data[o + 2] = 0;
+        data[o + 3] = 0;
+      }
+    }
+  }
+  return makeDataTexture(data, w, h, cacheKey);
+}
+
 export function getPixelTexture(name: PixelTextureName): THREE.DataTexture {
-  return TEXTURE_BUILDERS[name]();
+  const tex = TEXTURE_BUILDERS[name]();
+  tex.userData.pixelTextureName = name;
+  return tex;
 }
 
 export const getHavenGrassTexture = (): THREE.DataTexture => getPixelTexture('haven_grass');

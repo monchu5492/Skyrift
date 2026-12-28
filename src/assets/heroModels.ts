@@ -5,6 +5,7 @@ import { createSkyKnightHD2DModel } from './skyKnightSprite';
 import { createGaleTamerHD2DModel } from './galeTamerSprite';
 import { createRunesmithHD2DModel } from './runesmithSprite';
 import { createTideWeaverHD2DModel } from './tideWeaverSprite';
+import { attachHeroAnimSprite } from './heroAnimSprites';
 
 export type { HeroClassId } from './palettes';
 
@@ -416,10 +417,12 @@ export function applyFlash(mats: FlashMaterial[], amount: number): void {
 // ---------------------------------------------------------------------------
 
 export function createHeroModel(classId: HeroClassId): HeroModelHandle {
-  if (classId === 'sky_knight') return createSkyKnightHD2DModel();
-  if (classId === 'gale_tamer') return createGaleTamerHD2DModel();
-  if (classId === 'runesmith') return createRunesmithHD2DModel();
-  if (classId === 'tide_weaver') return createTideWeaverHD2DModel();
+  // Procedural HD-2D rig first (Node/Vitest + pre-load fallback); in the browser it
+  // silently upgrades to the class's Voidless 16-frame idle strip.
+  if (classId === 'sky_knight') return attachHeroAnimSprite(createSkyKnightHD2DModel(), classId);
+  if (classId === 'gale_tamer') return attachHeroAnimSprite(createGaleTamerHD2DModel(), classId);
+  if (classId === 'runesmith') return attachHeroAnimSprite(createRunesmithHD2DModel(), classId);
+  if (classId === 'tide_weaver') return attachHeroAnimSprite(createTideWeaverHD2DModel(), classId);
 
   const group = new THREE.Group();
   group.name = `hero_${classId}`;
@@ -547,3 +550,5 @@ export function createHeroModel(classId: HeroClassId): HeroModelHandle {
     updateFlash: (dt: number) => decay(Math.max(0, dt)),
   };
 }
+
+export * from './heroAnimSprites';
